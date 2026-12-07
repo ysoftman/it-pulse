@@ -1,9 +1,9 @@
 import { CONFIG } from "../config";
 import { formatSourceRef } from "../format";
 import { escapeHtml } from "../text";
-import { formatKst, slotTimesKst } from "../time";
+import { formatKst, formatKstLong, slotTimesKst } from "../time";
 import type { DigestItem, DigestView, SourceRef } from "../types";
-import baseCss from "./base.css";
+import styleCss from "./style.css";
 
 /** 슬랙 등록·해지 폼을 보낸 뒤 돌아왔을 때 보여 줄 결과. */
 export type SlackNotice =
@@ -59,11 +59,6 @@ export function parseSlackNotice(value: string | null): SlackNotice | null {
 const FONT_URL =
 	"https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css";
 
-// base.css 로 안 되는 것: 요약과 소스 줄을 제목 줄과 같은 안쪽 여백에 맞추고,
-// 지난 회차 링크를 한 줄에 이어 놓는다. 제목 옆 아이콘, 웹훅 입력 칸 폭, 꺼진 버튼.
-const PAGE_CSS =
-	".record>header{padding-bottom:6px}.record>p{margin:0;padding:0 18px 6px}.record>.facts{padding:0 18px 14px}.recent{display:flex;flex-wrap:wrap;gap:6px 20px}.brand{display:flex;align-items:center;gap:12px}.brand>img{flex:none;border-radius:9px}.bar>.input{flex:1 1 22em;min-width:0}.btn:disabled{opacity:.5;cursor:not-allowed}";
-
 function isWebUrl(url: string): boolean {
 	try {
 		const { protocol } = new URL(url);
@@ -92,7 +87,7 @@ function renderItem(item: DigestItem): string {
 			? ""
 			: `\n<div class="facts">${item.sources.map(sourceFact).join("")}</div>`;
 	return `<article class="record" id="item-${item.rank}">
-<header><span class="id">${item.rank}</span><span class="title">${link(item.url, item.title)}</span></header>${summary}${facts}
+<header><span class="id">${String(item.rank).padStart(2, "0")}</span><span class="title">${link(item.url, item.title)}</span></header>${summary}${facts}
 </article>`;
 }
 
@@ -142,7 +137,7 @@ function renderSlack(slack: PageModel["slack"]): string {
 <form class="bar" method="post" action="/slack">
 <input class="input" type="url" name="webhook" required autocomplete="off" spellcheck="false" placeholder="https://hooks.slack.com/services/…" aria-label="슬랙 웹훅 주소" />
 <button class="btn" type="submit" name="action" value="subscribe"${full ? " disabled" : ""}>등록</button>
-<button class="btn" type="submit" name="action" value="unsubscribe">해지</button>
+<button class="btn ghost" type="submit" name="action" value="unsubscribe">해지</button>
 </form>
 <p class="small muted">웹훅 주소는 발송에만 쓰고 페이지에 보여 주지 않습니다. 해지하려면 등록한 주소를 넣고 해지를 누릅니다. 슬랙에서 웹훅이나 앱을 지우면 다음 발송 때 목록에서 빠집니다.</p>
 </section>`;
@@ -153,7 +148,7 @@ export function renderPage(model: PageModel): string {
 	const when =
 		digest === null
 			? ""
-			: `<span>${escapeHtml(formatKst(digest.slot))} 회차</span>`;
+			: `<span>${escapeHtml(formatKstLong(digest.slot))} 회차</span>`;
 	return `<!doctype html>
 <html lang="ko">
 <head>
@@ -163,8 +158,7 @@ export function renderPage(model: PageModel): string {
 <link rel="icon" type="image/png" href="/icon-128.png" />
 <link rel="apple-touch-icon" href="/icon-128.png" />
 <link rel="stylesheet" href="${FONT_URL}" />
-<style>${baseCss}</style>
-<style>${PAGE_CSS}</style>
+<style>${styleCss}</style>
 </head>
 <body>
 <main class="page">

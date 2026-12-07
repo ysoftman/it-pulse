@@ -33,3 +33,14 @@ export function formatKst(epochSec: number): string {
 	const mm = String(d.getUTCMinutes()).padStart(2, "0");
 	return `${d.getUTCMonth() + 1}/${d.getUTCDate()} (${WEEKDAYS[d.getUTCDay()]}) ${hh}:${mm}`;
 }
+
+/** "12월 8일 화요일 오전 9시" 형식의 KST 시각. 분이 있으면 "오전 9시 30분". */
+export function formatKstLong(epochSec: number): string {
+	const d = new Date((epochSec + KST_OFFSET_SECONDS) * 1000);
+	const hour = d.getUTCHours();
+	const minute = d.getUTCMinutes();
+	const ampm = hour < 12 ? "오전" : "오후";
+	const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+	const time = minute === 0 ? `${hour12}시` : `${hour12}시 ${minute}분`;
+	return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${WEEKDAYS[d.getUTCDay()]}요일 ${ampm} ${time}`;
+}

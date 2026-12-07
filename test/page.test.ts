@@ -78,14 +78,36 @@ it("renders the digest in rank order with escaped text", () => {
 	expect(html.indexOf("Launch")).toBeLessThan(html.indexOf("o/r1"));
 	expect(html).toContain('href="/d/2"');
 	expect(html).toContain("12/7 (월) 15:00");
+	expect(html).toContain('<span class="id">01</span>');
+	expect(html).toContain('<span class="id">02</span>');
+	expect(html).toContain("<span>12월 8일 화요일 오전 9시 회차</span>");
 	expect(html).toContain("회차</span><span>소스 45개 중 43개 수집 성공</span>");
 });
 
-it("inlines base.css", () => {
+it("inlines the newsletter stylesheet", () => {
 	const html = renderPage({ digest: null, recent: [], status, slack });
-	expect(html).toContain("--accent");
-	expect(html).toContain(".records {");
-	expect(html).toContain("<style>");
+	expect(html).toContain("--accent: #c2410c");
+	expect(html).toContain("prefers-color-scheme: dark");
+	expect(html).not.toContain("artifact-design");
+});
+
+function cssRule(html: string, selector: string): string {
+	const start = html.indexOf(`\n${selector} {`);
+	if (start < 0) throw new Error(`no rule for ${selector}`);
+	return html.slice(start, html.indexOf("}", start));
+}
+
+it("keeps the webhook input at 16px so phones do not zoom on focus", () => {
+	const html = renderPage({ digest: null, recent: [], status, slack });
+	expect(cssRule(html, ".input")).toContain("font-size: 16px");
+});
+
+it("gives the webhook input a visible edge and placeholder", () => {
+	const html = renderPage({ digest: null, recent: [], status, slack });
+	expect(html).toContain("--edge: #958c80");
+	expect(html).toContain("--edge: #6b645a");
+	expect(cssRule(html, ".input")).toContain("border: 1px solid var(--edge)");
+	expect(cssRule(html, ".input::placeholder")).toContain("color: var(--faint)");
 });
 
 it("renders only http(s) urls as links", () => {
@@ -187,7 +209,9 @@ it("disables only the register button when every slot is taken", () => {
 	});
 	expect(html).toContain("<strong>10/10</strong>");
 	expect(html).toContain('value="subscribe" disabled>등록');
-	expect(html).toContain('value="unsubscribe">해지');
+	expect(html).toContain(
+		'class="btn ghost" type="submit" name="action" value="unsubscribe">해지',
+	);
 	expect(html).toContain("지금은 자리가 다 찼습니다");
 });
 
