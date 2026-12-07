@@ -128,7 +128,7 @@ curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.<하위 �
 
 ### 슬랙 연결
 
-1. <https://api.slack.com/apps>에서 **Create New App** → **From scratch**로 앱을 만들고 워크스페이스를 고른다.
+1. <https://api.slack.com/apps>에서 **Create New App** → **From scratch**로 앱을 만들고 워크스페이스를 고른다. 앱 아이콘은 **Basic Information** → **Display Information**에서 `docs/icon.png`를 올린다.
 2. 왼쪽 메뉴 **Incoming Webhooks**를 켜고, **Add New Webhook to Workspace**로 메시지를 받을 채널을 고른다. 회사 워크스페이스는 관리자 승인이 필요할 수 있다.
 3. 나온 `https://hooks.slack.com/services/…` 주소를 Worker에 등록한다. 이 주소만 있으면 누구나 그 채널에 글을 쓸 수 있으니 비밀로 다룬다. 노출됐으면 같은 화면에서 지우고 새로 만든다.
 
