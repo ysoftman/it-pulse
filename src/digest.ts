@@ -172,16 +172,14 @@ export async function buildDigest(
 	};
 }
 
-/** 운영자 웹훅을 앞에 두고 페이지에서 등록한 웹훅을 겹치지 않게 붙인다. */
+/** 페이지에서 등록해 D1에 저장된 웹훅. 받는 곳은 이 목록 하나뿐이다. */
 async function slackTargets(env: Env): Promise<string[]> {
-	let subscribers: string[] = [];
 	try {
-		subscribers = await listSubscribers(env.DB);
+		return await listSubscribers(env.DB);
 	} catch {
 		console.error("listing slack subscribers failed");
+		return [];
 	}
-	const own = env.SLACK_WEBHOOK_URL ? [env.SLACK_WEBHOOK_URL] : [];
-	return [...new Set([...own, ...subscribers])];
 }
 
 export async function runDigest(
@@ -228,10 +226,8 @@ export async function runDigest(
 		const results = await Promise.all(
 			targets.map((url) => sendSlack(url, payload, deps.fetch)),
 		);
-		// 지워진 웹훅은 자리를 비운다. 운영자 웹훅은 secret이라 여기서 지우지 않는다.
-		const gone = targets.filter(
-			(url, i) => results[i] === "gone" && url !== env.SLACK_WEBHOOK_URL,
-		);
+		// 지워진 웹훅은 자리를 비운다.
+		const gone = targets.filter((_, i) => results[i] === "gone");
 		try {
 			await removeSubscribers(env.DB, gone);
 		} catch {

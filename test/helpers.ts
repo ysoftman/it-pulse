@@ -13,7 +13,6 @@ export function testEnv(over: Partial<Env> = {}): Env {
 	return {
 		...(env as unknown as Env),
 		AI_ENABLED: "false",
-		SLACK_WEBHOOK_URL: undefined,
 		...over,
 	};
 }

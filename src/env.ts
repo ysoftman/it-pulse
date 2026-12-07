@@ -11,5 +11,4 @@ export interface Env {
 	AI_MODEL: string;
 	PUBLIC_URL?: string;
 	ADMIN_TOKEN?: string;
-	SLACK_WEBHOOK_URL?: string;
 }

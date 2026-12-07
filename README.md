@@ -33,13 +33,10 @@ Cron을 수집과 정리 두 개로 나눈 것은 무료 플랜 한도 때문이
 ```text
 ADMIN_TOKEN=<아무 값>
 AI_ENABLED=false
-# 슬랙으로 보내 볼 때만 적는다
-SLACK_WEBHOOK_URL=<웹훅 주소>
 ```
 
 - `ADMIN_TOKEN`은 `/admin/run`을 나만 부를 수 있게 막는 비밀 값이다. 수집이나 정리를 Cron을 기다리지 않고 바로 돌릴 때 `Authorization: Bearer <ADMIN_TOKEN>` 헤더에 담아 보낸다. 다른 사람이 수집을 마구 돌려 무료 한도를 쓰거나 슬랙 발송을 일으키지 못하게 하려는 것이다. 값을 넣지 않으면 `/admin/run`은 꺼진다(404).
 - `AI_ENABLED=false`는 로컬에서만 AI 호출을 끈다. `wrangler.jsonc`의 `vars`에 있는 같은 이름의 값을 덮어쓰는데, `.dev.vars`는 로컬 서버만 읽으므로 배포한 Worker는 `wrangler.jsonc`의 `"true"`를 따라 AI를 쓴다.
-- `SLACK_WEBHOOK_URL`은 슬랙 웹훅 주소다(아래 "슬랙 연결"). 적어 두면 로컬에서 정리를 저장할 때(`commit=1`)마다 실제 채널로 가니, 시험할 때만 적는다.
 
 터미널 하나에서 서버를 띄운다. 페이지는 <http://localhost:8787/>에서 열린다.
 
@@ -135,23 +132,18 @@ curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.ysoftman.
 
 ### 슬랙 연결
 
-슬랙으로 보내는 곳은 두 가지다. 운영자 채널 하나는 아래처럼 secret으로 등록하고, 다른 사람은 페이지의 "슬랙 채널로 받기"에서 자기 채널을 등록한다(아래 "페이지에서 등록한 채널").
+받는 채널은 모두 페이지의 "슬랙 채널로 받기"에서 등록하고, D1 `slack_webhooks` 테이블 한 곳에 저장된다. 운영자 채널도 같은 방법으로 등록한다.
 
 1. <https://api.slack.com/apps>에서 **Create New App** → **From scratch**로 앱을 만들고 워크스페이스를 고른다. 앱 아이콘은 **Basic Information** → **Display Information**에서 `public/icon.png`를 올린다.
 2. 왼쪽 메뉴 **Incoming Webhooks**를 켜고, **Add New Webhook to Workspace**로 메시지를 받을 채널을 고른다. 회사 워크스페이스는 관리자 승인이 필요할 수 있다.
-3. 나온 `https://hooks.slack.com/services/…` 주소를 Worker에 등록한다. 이 주소만 있으면 누구나 그 채널에 글을 쓸 수 있으니 비밀로 다룬다. 노출됐으면 같은 화면에서 지우고 새로 만든다.
-
-```bash
-# 프롬프트에 웹훅 주소를 붙여 넣는다. 다시 배포하지 않아도 바로 적용된다
-bunx wrangler secret put SLACK_WEBHOOK_URL
-```
+3. 나온 `https://hooks.slack.com/services/…` 주소를 페이지의 "슬랙 채널로 받기"에 넣고 **등록**을 누른다. 이 주소만 있으면 누구나 그 채널에 글을 쓸 수 있으니 비밀로 다룬다. 노출됐으면 같은 화면에서 지우고 새로 만든다.
 
 - 다음 정리 Cron부터 뽑힌 5개가 채널로 간다. 회차마다 한 번만 보내고, 뽑힌 소식이 0개면 보내지 않는다. 한 번 보낸 소식은 다음 회차 후보에서 빠진다.
-- 운영자 채널과 등록된 채널에 한꺼번에 보낸다. 모두 받으면 회차에 `sent`, 한 곳이라도 실패하면 `failed`로 기록되고 다시 보내지 않는다. `/status`의 `lastDigest.slackStatus`에서 볼 수 있다.
+- 등록된 채널에 한꺼번에 보낸다. 모두 받으면 회차에 `sent`, 한 곳이라도 실패하면 `failed`로 기록되고 다시 보내지 않는다. `/status`의 `lastDigest.slackStatus`에서 볼 수 있다.
 
 #### 페이지에서 등록한 채널
 
-- 첫 페이지의 "슬랙 채널로 받기"에서 웹훅 주소를 넣고 등록한다. 운영자 채널을 빼고 `CONFIG.maxSubscribers`(10)곳까지 받고, 페이지에 `등록 수/10`으로 보인다.
+- 첫 페이지의 "슬랙 채널로 받기"에서 웹훅 주소를 넣고 등록한다. 운영자 채널을 포함해 `CONFIG.maxSubscribers`(10)곳까지 받고, 페이지에 `등록 수/10`으로 보인다.
 - 등록할 때 그 주소로 확인 메시지를 보내 보고, 슬랙이 받지 않으면 등록하지 않는다. `https://hooks.slack.com/services/…` 형식이 아닌 주소에는 요청을 보내지 않는다.
 - 해지는 같은 주소를 넣고 해지를 누른다. 발송 때 슬랙이 `403`·`404`·`410`(웹훅 삭제, 채널 보관 등)으로 답하면 그 주소를 목록에서 지운다. 그 밖의 실패는 남겨 두고 다음 회차에 다시 보낸다.
 - 웹훅 주소는 D1 `slack_webhooks` 테이블에만 두고 페이지나 로그에 내지 않는다. 운영자가 직접 정리할 때는 아래처럼 한다.
@@ -163,12 +155,23 @@ bunx wrangler d1 execute it-pulse --remote --command "SELECT id, url, created_at
 bunx wrangler d1 execute it-pulse --remote --command "DELETE FROM slack_webhooks WHERE id = 3"
 ```
 
+예전에는 운영자 채널을 `SLACK_WEBHOOK_URL` secret으로 따로 받았지만, 이제 이 값은 읽지 않는다. 그 채널로 계속 받으려면 같은 주소를 페이지에서 등록하고, secret은 지운다.
+
+```bash
+bunx wrangler secret delete SLACK_WEBHOOK_URL
+```
+
 #### 로컬에서 시험
 
-Cron을 기다리지 않고 로컬에서 바로 보내 볼 수 있다. 실제 채널에 메시지가 올라간다. 위 "로컬 실행"의 `.dev.vars`에 `SLACK_WEBHOOK_URL`을 적고, 같은 순서대로 서버를 띄우고 수집한 뒤 `step=digest&commit=1`을 부른다.
+Cron을 기다리지 않고 로컬에서 바로 보내 볼 수 있다. 실제 채널에 메시지가 올라간다. 위 "로컬 실행" 순서대로 서버를 띄우고, <http://localhost:8787/#slack>에서 받을 채널을 등록한 뒤 수집하고 `step=digest&commit=1`을 부른다. 로컬 서버는 운영 D1이 아니라 로컬 D1(`.wrangler/state`)을 쓰므로 운영에 등록된 채널로는 가지 않는다.
+
+```bash
+# 확인 메시지 없이 로컬 D1에 바로 등록할 때
+bunx wrangler d1 execute it-pulse --local --command "INSERT INTO slack_webhooks (url, created_at) VALUES ('https://hooks.slack.com/services/...', unixepoch())"
+```
 
 - 응답의 `digest.slackStatus`가 `"sent"`면 채널에 와 있고, `"failed"`면 웹훅 주소를 다시 확인한다.
-- `"skipped"`면 Worker가 웹훅 주소를 못 읽은 것이다. `.dev.vars`의 이름이 `SLACK_WEBHOOK_URL`인지, 고친 뒤 서버를 다시 띄웠는지 본다.
+- `"skipped"`면 로컬 D1에 등록된 채널이 없는 것이다. 위 `SELECT`를 `--local`로 실행해 목록을 본다.
 - `created`가 `false`면 이미 저장된 회차라 보내지 않은 것이다. 아래처럼 저장된 회차를 지우고 다시 부른다.
 - `409`면 이번 회차에 쓸 수집이 없는 것이다. 회차 시각 1시간 전 이후에 시작한 수집만 쓰므로 `step=collect`부터 다시 한다.
 - 메시지의 "전체 보기" 링크는 `PUBLIC_URL`을 쓰므로, 로컬에서 보내도 운영 주소로 연결된다.

@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import * as db from "../src/db";
 import { makeDeps } from "../src/deps";
 import { runDigest } from "../src/digest";
+import type { Env } from "../src/env";
 import {
 	escapeSlack,
 	formatSlack,
@@ -219,12 +220,12 @@ const noAi = { AI_ENABLED: "false" };
 
 beforeEach(() => seed(testEnv()));
 
-it("sends once per slot when a webhook is set", async () => {
+it("sends once per slot to a registered channel", async () => {
 	const env = testEnv({
 		...noAi,
-		SLACK_WEBHOOK_URL: "https://hooks.slack.example/x",
 		PUBLIC_URL: "https://it-pulse.example.workers.dev",
 	});
+	await db.addSubscriber(env.DB, HOOK_A, T0, 10);
 	const f = fakeFetch(() => new Response("ok"));
 	const first = await runDigest(env, T0, T0, { ...makeDeps(env), fetch: f });
 	const again = await runDigest(env, T0, T0 + 60, {
@@ -232,7 +233,7 @@ it("sends once per slot when a webhook is set", async () => {
 		fetch: f,
 	});
 	expect(f.calls).toHaveLength(1);
-	expect(f.calls[0]?.url).toBe("https://hooks.slack.example/x");
+	expect(f.calls[0]?.url).toBe(HOOK_A);
 	expect(first.digest.items).toHaveLength(1);
 	expect(first.digest.slackStatus).toBe("sent");
 	expect(again.created).toBe(false);
@@ -241,10 +242,23 @@ it("sends once per slot when a webhook is set", async () => {
 	expect(body.text).toContain("one");
 });
 
-it("also sends to registered channels and frees the slots of deleted webhooks", async () => {
+it("ignores a leftover SLACK_WEBHOOK_URL setting", async () => {
+	const env = testEnv({
+		...noAi,
+		SLACK_WEBHOOK_URL: HOOK_A,
+	} as Partial<Env>);
+	const f = fakeFetch(() => new Response("ok"));
+	const { digest } = await runDigest(env, T0, T0, {
+		...makeDeps(env),
+		fetch: f,
+	});
+	expect(f.calls).toHaveLength(0);
+	expect(digest.slackStatus).toBe("skipped");
+});
+
+it("sends to every registered channel and frees the slots of deleted webhooks", async () => {
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	const env = testEnv({ ...noAi, SLACK_WEBHOOK_URL: HOOK_A });
-	// 운영자 웹훅과 같은 주소가 등록돼 있어도 한 번만 보낸다
+	const env = testEnv(noAi);
 	for (const hook of [HOOK_A, HOOK_B, HOOK_C]) {
 		await db.addSubscriber(env.DB, hook, T0, 10);
 	}
@@ -264,21 +278,9 @@ it("also sends to registered channels and frees the slots of deleted webhooks", 
 	expect(await db.listSubscribers(env.DB)).toEqual([HOOK_A, HOOK_B]);
 });
 
-it("sends to registered channels without an operator webhook", async () => {
-	const env = testEnv(noAi);
-	await db.addSubscriber(env.DB, HOOK_B, T0, 10);
-	const f = fakeFetch(() => new Response("ok"));
-	const { digest } = await runDigest(env, T0, T0, {
-		...makeDeps(env),
-		fetch: f,
-	});
-	expect(f.calls.map((r) => r.url)).toEqual([HOOK_B]);
-	expect(digest?.slackStatus).toBe("sent");
-});
-
-it("keeps a registered webhook after a temporary failure, and the operator's after any", async () => {
+it("keeps a webhook after a temporary failure", async () => {
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	const env = testEnv({ ...noAi, SLACK_WEBHOOK_URL: HOOK_A });
+	const env = testEnv(noAi);
 	await db.addSubscriber(env.DB, HOOK_A, T0, 10);
 	await db.addSubscriber(env.DB, HOOK_B, T0, 10);
 	const f = fakeFetch((req) =>
@@ -291,7 +293,7 @@ it("keeps a registered webhook after a temporary failure, and the operator's aft
 		fetch: f,
 	});
 	expect(digest?.slackStatus).toBe("failed");
-	expect(await db.listSubscribers(env.DB)).toEqual([HOOK_A, HOOK_B]);
+	expect(await db.listSubscribers(env.DB)).toEqual([HOOK_B]);
 });
 
 it("skips without a webhook or without items, and records failures", async () => {
@@ -303,11 +305,9 @@ it("skips without a webhook or without items, and records failures", async () =>
 	).toBe("skipped");
 	expect(f.calls).toHaveLength(0);
 
-	const on = testEnv({
-		...noAi,
-		SLACK_WEBHOOK_URL: "https://hooks.slack.example/x",
-	});
+	const on = testEnv(noAi);
 	await clearDb(on.DB);
+	await db.addSubscriber(on.DB, HOOK_A, T0, 10);
 	// a fresh run that produced no items is a real, empty result
 	await db.recordSourceRun(on.DB, {
 		runId: T0 - 600,
@@ -325,6 +325,7 @@ it("skips without a webhook or without items, and records failures", async () =>
 	expect(f.calls).toHaveLength(0);
 
 	await seed(on);
+	await db.addSubscriber(on.DB, HOOK_A, T0, 10);
 	const failed = await runDigest(on, T0, T0, { ...makeDeps(on), fetch: f });
 	expect(failed.digest.slackStatus).toBe("failed");
 	expect(f.calls).toHaveLength(1);
@@ -350,12 +351,16 @@ function failingDb(pattern: RegExp): D1Database {
 	});
 }
 
-const hook = { ...noAi, SLACK_WEBHOOK_URL: "https://hooks.slack.example/x" };
+/** 실패하는 DB 대역을 쓰기 전에 실제 DB에 받을 채널을 하나 둔다. */
+async function withHook(): Promise<void> {
+	await db.addSubscriber(testEnv().DB, HOOK_A, T0, 10);
+}
 
 it("returns what the DB holds when recording the Slack status throws", async () => {
 	const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+	await withHook();
 	const env = testEnv({
-		...hook,
+		...noAi,
 		DB: failingDb(/UPDATE digests SET slack_status/),
 	});
 	const f = fakeFetch(() => new Response("ok"));
@@ -368,12 +373,13 @@ it("returns what the DB holds when recording the Slack status throws", async () 
 	const stored = await db.getDigest(testEnv().DB, digest.id, false);
 	expect(digest).toEqual(stored);
 	expect(digest.slackStatus).toBe("skipped");
-	expect(JSON.stringify(spy.mock.calls)).not.toContain("hooks.slack.example");
+	expect(JSON.stringify(spy.mock.calls)).not.toContain("hooks.slack.com");
 });
 
 it("still sends and resolves when prune throws", async () => {
 	const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-	const env = testEnv({ ...hook, DB: failingDb(/^DELETE FROM items/) });
+	await withHook();
+	const env = testEnv({ ...noAi, DB: failingDb(/^DELETE FROM items/) });
 	const f = fakeFetch(() => new Response("ok"));
 	const { digest } = await runDigest(env, T0, T0, {
 		...makeDeps(env),
