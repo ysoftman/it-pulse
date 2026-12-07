@@ -198,6 +198,67 @@ FROM json_each(?2) AS j`,
 		.first<number>("id");
 }
 
+export async function countSubscribers(db: D1Database): Promise<number> {
+	return (
+		(await db
+			.prepare("SELECT COUNT(*) AS n FROM slack_webhooks")
+			.first<number>("n")) ?? 0
+	);
+}
+
+export async function listSubscribers(db: D1Database): Promise<string[]> {
+	const { results } = await db
+		.prepare("SELECT url FROM slack_webhooks ORDER BY id")
+		.all<{ url: string }>();
+	return results.map((r) => r.url);
+}
+
+/** 자리가 남았을 때만 넣는다. 세는 것과 넣는 것을 한 문장에서 해 동시 등록에도 max를 넘지 않는다. */
+export async function addSubscriber(
+	db: D1Database,
+	url: string,
+	now: number,
+	max: number,
+): Promise<"added" | "exists" | "full"> {
+	const res = await db
+		.prepare(
+			`INSERT OR IGNORE INTO slack_webhooks (url, created_at)
+SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM slack_webhooks) < ?3`,
+		)
+		.bind(url, now, max)
+		.run();
+	if (res.meta.changes > 0) return "added";
+	const exists = await db
+		.prepare("SELECT 1 AS e FROM slack_webhooks WHERE url = ?1")
+		.bind(url)
+		.first("e");
+	return exists === null ? "full" : "exists";
+}
+
+export async function removeSubscriber(
+	db: D1Database,
+	url: string,
+): Promise<boolean> {
+	const res = await db
+		.prepare("DELETE FROM slack_webhooks WHERE url = ?1")
+		.bind(url)
+		.run();
+	return res.meta.changes > 0;
+}
+
+export async function removeSubscribers(
+	db: D1Database,
+	urls: string[],
+): Promise<void> {
+	if (urls.length === 0) return;
+	await db
+		.prepare(
+			"DELETE FROM slack_webhooks WHERE url IN (SELECT value FROM json_each(?1))",
+		)
+		.bind(JSON.stringify(urls))
+		.run();
+}
+
 export async function setSlackStatus(
 	db: D1Database,
 	digestId: number,

@@ -23,6 +23,7 @@ export const CONFIG = {
 	jsonMaxBytes: 1_000_000,
 	textMaxChars: 300,
 	summaryMaxChars: 200,
+	maxSubscribers: 10,
 	userAgent: "it-pulse/0.1",
 } as const;
 

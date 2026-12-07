@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import * as db from "../src/db";
 import { makeDeps } from "../src/deps";
 import type { DigestView } from "../src/types";
-import { renderPage } from "../src/web/page";
+import { parseSlackNotice, renderPage } from "../src/web/page";
 import { handleRequest } from "../src/web/router";
 import { clearDb, H, T0, testEnv } from "./helpers";
 
@@ -53,6 +53,7 @@ const digest: DigestView = {
 	],
 };
 const status = { total: 45, ok: 43 };
+const slack = { count: 3, max: 10, notice: null };
 
 it("renders the digest in rank order with escaped text", () => {
 	const html = renderPage({
@@ -62,6 +63,7 @@ it("renders the digest in rank order with escaped text", () => {
 			{ id: 2, slot: T0 - 18 * H },
 		],
 		status,
+		slack,
 	});
 	expect(html.startsWith("<!doctype html>")).toBe(true);
 	expect(html).toContain('<html lang="ko">');
@@ -76,11 +78,11 @@ it("renders the digest in rank order with escaped text", () => {
 	expect(html.indexOf("Launch")).toBeLessThan(html.indexOf("o/r1"));
 	expect(html).toContain('href="/d/2"');
 	expect(html).toContain("12/7 (월) 15:00");
-	expect(html).toContain("소스 45개 중 43개 수집 성공");
+	expect(html).toContain("회차</span><span>소스 45개 중 43개 수집 성공</span>");
 });
 
 it("inlines base.css", () => {
-	const html = renderPage({ digest: null, recent: [], status });
+	const html = renderPage({ digest: null, recent: [], status, slack });
 	expect(html).toContain("--accent");
 	expect(html).toContain(".records {");
 	expect(html).toContain("<style>");
@@ -101,13 +103,13 @@ it("renders only http(s) urls as links", () => {
 			},
 		],
 	};
-	const html = renderPage({ digest: bad, recent: [], status });
+	const html = renderPage({ digest: bad, recent: [], status, slack });
 	expect(html).not.toContain('href="javascript');
 	expect(html).toContain("Evil");
 });
 
 it("renders an empty state", () => {
-	expect(renderPage({ digest: null, recent: [], status })).toContain(
+	expect(renderPage({ digest: null, recent: [], status, slack })).toContain(
 		"아직 회차가 없습니다",
 	);
 	expect(
@@ -115,6 +117,7 @@ it("renders an empty state", () => {
 			digest: { ...digest, status: "empty", items: [] },
 			recent: [],
 			status,
+			slack,
 		}),
 	).toContain("이번 회차에는 새 소식이 없습니다");
 });
@@ -152,4 +155,52 @@ it("serves the page routes", async () => {
 	expect(head.status).toBe(200);
 	expect(head.headers.get("content-type")).toBe("text/html; charset=utf-8");
 	expect(await head.text()).toBe("");
+});
+
+it("shows the icon next to the title and links it for Slack", () => {
+	const html = renderPage({ digest: null, recent: [], status, slack });
+	expect(html).toContain('<h1 class="brand"><img src="/icon-128.png"');
+	expect(html).toContain(
+		'<link rel="icon" type="image/png" href="/icon-128.png" />',
+	);
+	expect(html).toContain('href="/icon.png" download="it-pulse-icon.png"');
+	expect(html).not.toContain("슬랙으로 받기");
+});
+
+it("shows the channel count, the webhook guide and the form", () => {
+	const html = renderPage({ digest: null, recent: [], status, slack });
+	expect(html).toContain('<section id="slack">');
+	expect(html).toContain("<strong>3/10</strong>곳이 등록되어 있습니다");
+	expect(html).toContain("하루 두 번(09:00, 15:00 KST)");
+	expect(html).toContain("<strong>Incoming Webhooks</strong>");
+	expect(html).toContain('<form class="bar" method="post" action="/slack">');
+	expect(html).toContain('name="action" value="subscribe">등록</button>');
+	expect(html).not.toContain('class="callout');
+});
+
+it("disables only the register button when every slot is taken", () => {
+	const html = renderPage({
+		digest: null,
+		recent: [],
+		status,
+		slack: { count: 10, max: 10, notice: null },
+	});
+	expect(html).toContain("<strong>10/10</strong>");
+	expect(html).toContain('value="subscribe" disabled>등록');
+	expect(html).toContain('value="unsubscribe">해지');
+	expect(html).toContain("지금은 자리가 다 찼습니다");
+});
+
+it("shows the result of the last form post", () => {
+	const html = renderPage({
+		digest: null,
+		recent: [],
+		status,
+		slack: { count: 4, max: 10, notice: "added" },
+	});
+	expect(html).toContain('<div class="callout ok" role="status">등록했습니다.');
+	expect(parseSlackNotice("removed")).toBe("removed");
+	expect(parseSlackNotice("<script>")).toBeNull();
+	expect(parseSlackNotice("toString")).toBeNull();
+	expect(parseSlackNotice(null)).toBeNull();
 });

@@ -1,12 +1,22 @@
 import { enqueueCollect } from "../collect/pipeline";
-import { getDigest, lastDigestSummary, listDigests, sourceStatus } from "../db";
+import { CONFIG } from "../config";
+import {
+	addSubscriber,
+	countSubscribers,
+	getDigest,
+	lastDigestSummary,
+	listDigests,
+	removeSubscriber,
+	sourceStatus,
+} from "../db";
 import { type Deps, makeDeps } from "../deps";
 import { buildDigest, runDigest } from "../digest";
 import type { Env } from "../env";
+import { isSlackWebhook, sendSlack, welcomeMessage } from "../slack";
 import { SOURCES } from "../sources";
 import { latestRegularSlot } from "../time";
 import type { DigestView, SourceRun } from "../types";
-import { renderPage } from "./page";
+import { parseSlackNotice, renderPage, type SlackNotice } from "./page";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 
@@ -91,18 +101,75 @@ async function adminRun(
 async function htmlPage(
 	env: Env,
 	digest: DigestView | null,
+	notice: SlackNotice | null = null,
 ): Promise<Response> {
-	const [recent, { runs }] = await Promise.all([
+	const [recent, { runs }, count] = await Promise.all([
 		listDigests(env.DB, RECENT_LIMIT),
 		sourceStatus(env.DB),
+		countSubscribers(env.DB),
 	]);
 	const status = {
 		total: SOURCES.length,
 		ok: runs.filter((r) => r.ok === true).length,
 	};
-	return new Response(renderPage({ digest, recent, status }), {
+	const slack = { count, max: CONFIG.maxSubscribers, notice };
+	return new Response(renderPage({ digest, recent, status, slack }), {
 		headers: HTML_HEADERS,
 	});
+}
+
+// 폼 하나는 웹훅 주소 하나라 이보다 클 일이 없다. 큰 본문은 파싱하지 않는다.
+const SLACK_FORM_MAX_BYTES = 2048;
+
+function backToPage(notice: SlackNotice): Response {
+	return new Response(null, {
+		status: 303,
+		headers: { location: `/?slack=${notice}#slack` },
+	});
+}
+
+/** 페이지의 슬랙 등록·해지 폼. 결과는 첫 페이지로 돌려보내 보여 준다. */
+async function slackForm(
+	req: Request,
+	url: URL,
+	env: Env,
+	deps: Deps,
+): Promise<Response> {
+	const length = req.headers.get("content-length");
+	if (length === null || !(Number(length) <= SLACK_FORM_MAX_BYTES)) {
+		return backToPage("invalid");
+	}
+	let action: string;
+	let webhook: string;
+	try {
+		const form = await req.formData();
+		action = String(form.get("action") ?? "");
+		webhook = String(form.get("webhook") ?? "").trim();
+	} catch {
+		return backToPage("invalid");
+	}
+	if (!isSlackWebhook(webhook)) return backToPage("invalid");
+
+	if (action === "unsubscribe") {
+		return backToPage(
+			(await removeSubscriber(env.DB, webhook)) ? "removed" : "notfound",
+		);
+	}
+	if (action !== "subscribe") return backToPage("invalid");
+
+	const added = await addSubscriber(
+		env.DB,
+		webhook,
+		nowSec(),
+		CONFIG.maxSubscribers,
+	);
+	if (added !== "added") return backToPage(added);
+	// 자리를 먼저 잡고 확인 메시지를 보낸다. 슬랙이 받지 않으면 자리를 돌려준다.
+	const pageUrl = env.PUBLIC_URL ?? url.origin;
+	const sent = await sendSlack(webhook, welcomeMessage(pageUrl), deps.fetch);
+	if (sent === "sent") return backToPage("added");
+	await removeSubscriber(env.DB, webhook);
+	return backToPage("failed");
 }
 
 async function route(
@@ -116,7 +183,16 @@ async function route(
 
 	if (path === "/") {
 		if (!isRead(req)) return methodNotAllowed("GET, HEAD");
-		return htmlPage(env, await getDigest(env.DB, "latest", false));
+		return htmlPage(
+			env,
+			await getDigest(env.DB, "latest", false),
+			parseSlackNotice(url.searchParams.get("slack")),
+		);
+	}
+
+	if (path === "/slack") {
+		if (req.method !== "POST") return methodNotAllowed("POST");
+		return slackForm(req, url, env, deps);
 	}
 
 	const pageMatch = /^\/d\/([^/]*)$/.exec(path);

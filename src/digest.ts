@@ -4,9 +4,11 @@ import {
 	getDigest,
 	getDigestBySlot,
 	latestRunId,
+	listSubscribers,
 	loadCandidates,
 	prune,
 	recentSentTitles,
+	removeSubscribers,
 	saveDigest,
 	setSlackStatus,
 } from "./db";
@@ -170,6 +172,18 @@ export async function buildDigest(
 	};
 }
 
+/** 운영자 웹훅을 앞에 두고 페이지에서 등록한 웹훅을 겹치지 않게 붙인다. */
+async function slackTargets(env: Env): Promise<string[]> {
+	let subscribers: string[] = [];
+	try {
+		subscribers = await listSubscribers(env.DB);
+	} catch {
+		console.error("listing slack subscribers failed");
+	}
+	const own = env.SLACK_WEBHOOK_URL ? [env.SLACK_WEBHOOK_URL] : [];
+	return [...new Set([...own, ...subscribers])];
+}
+
 export async function runDigest(
 	env: Env,
 	slot: number,
@@ -208,13 +222,22 @@ export async function runDigest(
 	const digest = await getDigest(env.DB, id, false);
 	if (!digest) throw new Error("saved digest not found");
 	let result: DigestView = digest;
-	if (digest.items.length > 0 && env.SLACK_WEBHOOK_URL) {
-		const ok = await sendSlack(
-			env.SLACK_WEBHOOK_URL,
-			formatSlack(digest, env.PUBLIC_URL),
-			deps.fetch,
+	const targets = digest.items.length > 0 ? await slackTargets(env) : [];
+	if (targets.length > 0) {
+		const payload = formatSlack(digest, env.PUBLIC_URL);
+		const results = await Promise.all(
+			targets.map((url) => sendSlack(url, payload, deps.fetch)),
 		);
-		const slackStatus = ok ? "sent" : "failed";
+		// 지워진 웹훅은 자리를 비운다. 운영자 웹훅은 secret이라 여기서 지우지 않는다.
+		const gone = targets.filter(
+			(url, i) => results[i] === "gone" && url !== env.SLACK_WEBHOOK_URL,
+		);
+		try {
+			await removeSubscribers(env.DB, gone);
+		} catch {
+			console.error("removing gone slack subscribers failed");
+		}
+		const slackStatus = results.every((r) => r === "sent") ? "sent" : "failed";
 		try {
 			await setSlackStatus(env.DB, id, slackStatus);
 		} catch {

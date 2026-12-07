@@ -16,6 +16,16 @@ export function latestRegularSlot(nowSec: number): number {
 		: dayStart;
 }
 
+/** 정리 회차의 KST 시각들. 회차 시각을 바꾸면 안내 문구도 함께 바뀐다. */
+export function slotTimesKst(): string[] {
+	return [0, SECOND_SLOT_OFFSET].map((offset) => {
+		const sec = (offset + KST_OFFSET_SECONDS) % DAY;
+		const hh = String(Math.floor(sec / 3600)).padStart(2, "0");
+		const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
+		return `${hh}:${mm}`;
+	});
+}
+
 /** "12/8 (화) 09:00" 형식의 KST 시각. */
 export function formatKst(epochSec: number): string {
 	const d = new Date((epochSec + KST_OFFSET_SECONDS) * 1000);

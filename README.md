@@ -5,6 +5,7 @@
 - Hacker News, GeekNews, GitHub Trending, YouTube, 기술 블로그 등 44곳에서 모은다.
 - 소스별 인기도와 여러 곳에 함께 오른 정도로 순위를 매기고, 관심 분야에 가산점을 준다.
 - Workers AI가 같은 소식을 묶고 한국어 한 줄 요약을 붙인다. AI가 실패하면 규칙만으로 고른다.
+- 웹 페이지에서 누구나 자기 슬랙 채널을 등록해 받을 수 있다(10곳까지).
 
 ## 동작 방식
 
@@ -88,6 +89,10 @@ bunx wrangler secret put ADMIN_TOKEN
 bun run deploy
 ```
 
+`migrations/`에 새 파일이 생긴 버전을 배포할 때는 `bun run deploy` 전에 `bunx wrangler d1 migrations apply it-pulse --remote`를 다시 실행한다. 이미 적용한 마이그레이션은 건너뛴다.
+
+`public/`의 파일(아이콘)은 Workers Static Assets로 Worker를 거치지 않고 바로 나간다.
+
 ### 배포한 Worker에서 바로 실행
 
 Cron을 기다리지 않고 수집과 정리를 돌려 볼 때 쓴다. 토큰은 `.dev.vars`의 로컬 값이 아니라 `wrangler secret put ADMIN_TOKEN`으로 넣은 운영 값이다.
@@ -108,11 +113,13 @@ curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.ysoftman.
 
 | 경로                           | 내용                                                |
 | ------------------------------ | --------------------------------------------------- |
-| `GET /`                        | 최근 회차 5개, 지난 회차, 소스 상태                 |
+| `GET /`                        | 최근 회차 5개, 지난 회차, 슬랙 채널 등록, 소스 상태 |
 | `GET /d/:id`                   | 지난 회차 하나                                      |
 | `GET /api/latest`              | 최근 회차 JSON                                      |
 | `GET /api/digests/:id`         | 회차 JSON. `?debug=1`이면 점수 내역 포함            |
 | `GET /status`                  | 소스별 최근 수집 결과                               |
+| `GET /icon.png`                | 앱 아이콘 원본. 제목 옆에는 `/icon-128.png`를 쓴다  |
+| `POST /slack`                  | 페이지의 슬랙 채널 등록·해지 폼                     |
 | `POST /admin/run?step=collect` | 수집을 바로 실행                                    |
 | `POST /admin/run?step=digest`  | 정리 미리 보기(저장하지 않음). `&commit=1`이면 저장 |
 
@@ -128,7 +135,9 @@ curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.ysoftman.
 
 ### 슬랙 연결
 
-1. <https://api.slack.com/apps>에서 **Create New App** → **From scratch**로 앱을 만들고 워크스페이스를 고른다. 앱 아이콘은 **Basic Information** → **Display Information**에서 `docs/icon.png`를 올린다.
+슬랙으로 보내는 곳은 두 가지다. 운영자 채널 하나는 아래처럼 secret으로 등록하고, 다른 사람은 페이지의 "슬랙 채널로 받기"에서 자기 채널을 등록한다(아래 "페이지에서 등록한 채널").
+
+1. <https://api.slack.com/apps>에서 **Create New App** → **From scratch**로 앱을 만들고 워크스페이스를 고른다. 앱 아이콘은 **Basic Information** → **Display Information**에서 `public/icon.png`를 올린다.
 2. 왼쪽 메뉴 **Incoming Webhooks**를 켜고, **Add New Webhook to Workspace**로 메시지를 받을 채널을 고른다. 회사 워크스페이스는 관리자 승인이 필요할 수 있다.
 3. 나온 `https://hooks.slack.com/services/…` 주소를 Worker에 등록한다. 이 주소만 있으면 누구나 그 채널에 글을 쓸 수 있으니 비밀로 다룬다. 노출됐으면 같은 화면에서 지우고 새로 만든다.
 
@@ -138,7 +147,21 @@ bunx wrangler secret put SLACK_WEBHOOK_URL
 ```
 
 - 다음 정리 Cron부터 뽑힌 5개가 채널로 간다. 회차마다 한 번만 보내고, 뽑힌 소식이 0개면 보내지 않는다. 한 번 보낸 소식은 다음 회차 후보에서 빠진다.
-- 보내기가 실패하면 회차에 실패로 기록되고 다시 보내지 않는다. `/status`의 `lastDigest.slackStatus`에서 볼 수 있다.
+- 운영자 채널과 등록된 채널에 한꺼번에 보낸다. 모두 받으면 회차에 `sent`, 한 곳이라도 실패하면 `failed`로 기록되고 다시 보내지 않는다. `/status`의 `lastDigest.slackStatus`에서 볼 수 있다.
+
+#### 페이지에서 등록한 채널
+
+- 첫 페이지의 "슬랙 채널로 받기"에서 웹훅 주소를 넣고 등록한다. 운영자 채널을 빼고 `CONFIG.maxSubscribers`(10)곳까지 받고, 페이지에 `등록 수/10`으로 보인다.
+- 등록할 때 그 주소로 확인 메시지를 보내 보고, 슬랙이 받지 않으면 등록하지 않는다. `https://hooks.slack.com/services/…` 형식이 아닌 주소에는 요청을 보내지 않는다.
+- 해지는 같은 주소를 넣고 해지를 누른다. 발송 때 슬랙이 `403`·`404`·`410`(웹훅 삭제, 채널 보관 등)으로 답하면 그 주소를 목록에서 지운다. 그 밖의 실패는 남겨 두고 다음 회차에 다시 보낸다.
+- 웹훅 주소는 D1 `slack_webhooks` 테이블에만 두고 페이지나 로그에 내지 않는다. 운영자가 직접 정리할 때는 아래처럼 한다.
+
+```bash
+# 등록된 웹훅 목록
+bunx wrangler d1 execute it-pulse --remote --command "SELECT id, url, created_at FROM slack_webhooks"
+# 하나 지우기
+bunx wrangler d1 execute it-pulse --remote --command "DELETE FROM slack_webhooks WHERE id = 3"
+```
 
 #### 로컬에서 시험
 
@@ -164,7 +187,7 @@ bunx wrangler d1 execute it-pulse --local --command "DELETE FROM sent_keys; DELE
 | 항목             | 한도                     | 이 서비스                                                 |
 | ---------------- | ------------------------ | --------------------------------------------------------- |
 | 실행당 CPU       | 10ms                     | 수집 Cron은 큐에 넣기만 하고, 소스는 하나씩 따로 파싱한다 |
-| 실행당 외부 요청 | 50개                     | 실행 하나가 소스 하나만 읽는다                            |
+| 실행당 외부 요청 | 50개                     | 수집은 실행 하나가 소스 하나만 읽는다. 정리는 AI 1번과 슬랙 최대 11곳 |
 | D1               | 하루 행 쓰기 10만, 500MB | 하루 수천 행. 오래된 기록은 14~30일 뒤 지운다             |
 | Queues           | 하루 작업 1만 회         | 하루 약 270회(메시지 88개)                                |
 | Workers AI       | 하루 1만 뉴런            | 하루 2번 호출                                             |
