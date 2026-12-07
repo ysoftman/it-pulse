@@ -37,7 +37,7 @@ SLACK_WEBHOOK_URL=<웹훅 주소>
 ```
 
 - `ADMIN_TOKEN`은 `/admin/run`을 나만 부를 수 있게 막는 비밀 값이다. 수집이나 정리를 Cron을 기다리지 않고 바로 돌릴 때 `Authorization: Bearer <ADMIN_TOKEN>` 헤더에 담아 보낸다. 다른 사람이 수집을 마구 돌려 무료 한도를 쓰거나 슬랙 발송을 일으키지 못하게 하려는 것이다. 값을 넣지 않으면 `/admin/run`은 꺼진다(404).
-- `AI_ENABLED=false`는 AI 호출을 끈다. `wrangler.jsonc`의 `vars`에 있는 같은 이름의 값을 로컬에서만 덮어쓴다.
+- `AI_ENABLED=false`는 로컬에서만 AI 호출을 끈다. `wrangler.jsonc`의 `vars`에 있는 같은 이름의 값을 덮어쓰는데, `.dev.vars`는 로컬 서버만 읽으므로 배포한 Worker는 `wrangler.jsonc`의 `"true"`를 따라 AI를 쓴다.
 - `SLACK_WEBHOOK_URL`은 슬랙 웹훅 주소다(아래 "슬랙 연결"). 적어 두면 로컬에서 정리를 저장할 때(`commit=1`)마다 실제 채널로 가니, 시험할 때만 적는다.
 
 터미널 하나에서 서버를 띄운다. 페이지는 <http://localhost:8787/>에서 열린다.
@@ -49,7 +49,7 @@ bunx wrangler d1 migrations apply it-pulse --local
 bun run dev:local
 ```
 
-AI 요약까지 보려면 `bun run dev:local` 대신 `bun run dev`를 쓴다. Workers AI는 원격으로만 돌아서 Cloudflare 로그인과 [Cloudflare 대시보드](https://dash.cloudflare.com/)에서 workers.dev 하위 도메인 등록이 필요하다.
+AI 요약까지 보려면 `.dev.vars`의 `AI_ENABLED`를 `true`로 바꾸고 `bun run dev:local` 대신 `bun run dev`를 쓴다. Workers AI는 원격으로만 돌아서 Cloudflare 로그인과 [Cloudflare 대시보드](https://dash.cloudflare.com/)에서 workers.dev 하위 도메인 등록이 필요하다.
 
 다른 터미널에서 수집과 정리를 바로 돌린다.
 
@@ -74,7 +74,7 @@ bun run check
 
 처음이면 [Cloudflare 대시보드](https://dash.cloudflare.com/)의 Workers 화면에서 workers.dev 하위 도메인을 먼저 등록한다. 배포한 Worker, D1, Queue와 실행 로그도 대시보드에서 볼 수 있다.
 
-`wrangler.jsonc`의 `vars.PUBLIC_URL`에 `https://it-pulse.<하위 도메인>.workers.dev`를 넣는다. 최초 한 번만 하면 된다. 주소는 Worker 이름과 하위 도메인으로 정해져 바뀌지 않으므로 첫 배포 전에 넣어 둔다. 슬랙 메시지의 "전체 보기" 링크에 쓴다.
+`wrangler.jsonc`의 `vars.PUBLIC_URL`에 `https://it-pulse.<하위 도메인>.workers.dev`를 넣는다(예: `https://it-pulse.ysoftman.workers.dev`). 최초 한 번만 하면 된다. 주소는 Worker 이름과 하위 도메인으로 정해져 바뀌지 않으므로 첫 배포 전에 넣어 둔다. 슬랙 메시지의 "전체 보기" 링크에 쓴다.
 
 ```bash
 bunx wrangler login
@@ -96,9 +96,9 @@ Cron을 기다리지 않고 수집과 정리를 돌려 볼 때 쓴다. 토큰은
 # 운영 토큰을 입력받는다. 화면과 셸 히스토리에 남지 않는다
 read -s ADMIN_TOKEN
 # 수집. 성공하면 {"runId":…,"enqueued":44}가 오고, 소스가 하나씩 수집된다
-curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.<하위 도메인>.workers.dev/admin/run?step=collect"
+curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.ysoftman.workers.dev/admin/run?step=collect"
 # /status에서 "no record"가 모두 사라진 뒤 정리 미리 보기(저장·슬랙 발송 없음)
-curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.<하위 도메인>.workers.dev/admin/run?step=digest"
+curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.ysoftman.workers.dev/admin/run?step=digest"
 ```
 
 - `401`이 오면 토큰이 틀린 것이다. 저장된 비밀 값은 다시 읽을 수 없으니 `bunx wrangler secret put ADMIN_TOKEN`으로 새로 정한다. 다시 배포하지 않아도 바로 적용된다.
