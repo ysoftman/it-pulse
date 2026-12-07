@@ -27,14 +27,18 @@ Cron을 수집과 정리 두 개로 나눈 것은 무료 플랜 한도 때문이
 
 ## 로컬 실행
 
-먼저 `.dev.vars`에 아래 두 줄을 적는다.
+먼저 저장소 최상위에 `.dev.vars`를 만든다. 로컬 서버만 읽는 설정 파일로, `.gitignore`에 있어 커밋되지 않는다. 고친 뒤에는 서버를 다시 띄운다.
 
 ```text
 ADMIN_TOKEN=<아무 값>
 AI_ENABLED=false
+# 슬랙으로 보내 볼 때만 적는다
+SLACK_WEBHOOK_URL=<웹훅 주소>
 ```
 
-`ADMIN_TOKEN`은 `/admin/run`을 나만 부를 수 있게 막는 비밀 값이다. 수집이나 정리를 Cron을 기다리지 않고 바로 돌릴 때 `Authorization: Bearer <ADMIN_TOKEN>` 헤더에 담아 보낸다. 다른 사람이 수집을 마구 돌려 무료 한도를 쓰거나 슬랙 발송을 일으키지 못하게 하려는 것이다. 값을 넣지 않으면 `/admin/run`은 꺼진다(404). `AI_ENABLED=false`는 AI 호출을 끈다.
+- `ADMIN_TOKEN`은 `/admin/run`을 나만 부를 수 있게 막는 비밀 값이다. 수집이나 정리를 Cron을 기다리지 않고 바로 돌릴 때 `Authorization: Bearer <ADMIN_TOKEN>` 헤더에 담아 보낸다. 다른 사람이 수집을 마구 돌려 무료 한도를 쓰거나 슬랙 발송을 일으키지 못하게 하려는 것이다. 값을 넣지 않으면 `/admin/run`은 꺼진다(404).
+- `AI_ENABLED=false`는 AI 호출을 끈다. `wrangler.jsonc`의 `vars`에 있는 같은 이름의 값을 로컬에서만 덮어쓴다.
+- `SLACK_WEBHOOK_URL`은 슬랙 웹훅 주소다(아래 "슬랙 연결"). 적어 두면 로컬에서 정리를 저장할 때(`commit=1`)마다 실제 채널로 가니, 시험할 때만 적는다.
 
 터미널 하나에서 서버를 띄운다. 페이지는 <http://localhost:8787/>에서 열린다.
 
@@ -133,33 +137,27 @@ curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.<하위 �
 bunx wrangler secret put SLACK_WEBHOOK_URL
 ```
 
-- 다음 정리 Cron부터 뽑힌 5개가 채널로 간다. 회차마다 한 번만 보내고, 뽑힌 소식이 0개면 보내지 않는다.
-- 보내기가 실패하면 회차에 실패로 기록되고, `/status`의 `lastDigest.slackStatus`에서 볼 수 있다.
+- 다음 정리 Cron부터 뽑힌 5개가 채널로 간다. 회차마다 한 번만 보내고, 뽑힌 소식이 0개면 보내지 않는다. 한 번 보낸 소식은 다음 회차 후보에서 빠진다.
+- 보내기가 실패하면 회차에 실패로 기록되고 다시 보내지 않는다. `/status`의 `lastDigest.slackStatus`에서 볼 수 있다.
 
 #### 로컬에서 시험
 
-Cron을 기다리지 않고 로컬에서 바로 보내 볼 수 있다. 실제 채널에 메시지가 올라간다.
-
-`.dev.vars`에 한 줄을 더 적는다.
-
-```text
-SLACK_WEBHOOK_URL=<웹훅 주소>
-```
-
-회차마다 한 번만 보내므로, 로컬에서 이미 정리를 저장한 회차면 보내지 않는다. 그럴 때는 로컬 데이터를 비운다.
-
-```bash
-# 내 컴퓨터의 로컬 데이터만 지운다. 운영 D1과는 상관없다
-rm -rf .wrangler/state
-bunx wrangler d1 migrations apply it-pulse --local
-```
-
-그다음 위 "로컬 실행" 순서대로 서버를 띄우고 수집한 뒤 `step=digest&commit=1`을 부른다.
+Cron을 기다리지 않고 로컬에서 바로 보내 볼 수 있다. 실제 채널에 메시지가 올라간다. 위 "로컬 실행"의 `.dev.vars`에 `SLACK_WEBHOOK_URL`을 적고, 같은 순서대로 서버를 띄우고 수집한 뒤 `step=digest&commit=1`을 부른다.
 
 - 응답의 `digest.slackStatus`가 `"sent"`면 채널에 와 있고, `"failed"`면 웹훅 주소를 다시 확인한다.
-- `"skipped"`면 Worker가 웹훅 주소를 못 읽은 것이다. `.dev.vars`의 이름이 `SLACK_WEBHOOK_URL`인지 보고, 고친 뒤에는 서버를 다시 띄운다.
-- `created`가 `false`면 이미 저장된 회차라 보내지 않은 것이다. 위처럼 로컬 데이터를 비우고 다시 한다.
+- `"skipped"`면 Worker가 웹훅 주소를 못 읽은 것이다. `.dev.vars`의 이름이 `SLACK_WEBHOOK_URL`인지, 고친 뒤 서버를 다시 띄웠는지 본다.
+- `created`가 `false`면 이미 저장된 회차라 보내지 않은 것이다. 아래처럼 저장된 회차를 지우고 다시 부른다.
+- `409`면 이번 회차에 쓸 수집이 없는 것이다. 회차 시각 1시간 전 이후에 시작한 수집만 쓰므로 `step=collect`부터 다시 한다.
 - 메시지의 "전체 보기" 링크는 `PUBLIC_URL`을 쓰므로, 로컬에서 보내도 운영 주소로 연결된다.
+
+`commit=1`은 회차마다 한 번만 저장하고 보낸다. 같은 회차로 다시 보내 보려면 로컬 DB에서 저장된 회차와 발송 기록을 지운다. 수집한 소식은 남으므로 다시 수집하지 않고 바로 `commit=1`을 부르면 된다.
+
+```bash
+# 로컬 DB에서 저장된 회차와 발송 기록만 지운다. 운영 D1과는 상관없다
+bunx wrangler d1 execute it-pulse --local --command "DELETE FROM sent_keys; DELETE FROM digest_items; DELETE FROM digests;"
+```
+
+`sent_keys`는 한 번 보낸 소식을 다음 회차에서 빼려고 남기는 기록이라, 함께 지워야 방금 보낸 소식이 다시 뽑힌다. 수집한 소식까지 모두 처음 상태로 되돌리려면 서버를 멈추고 `rm -rf .wrangler/state`로 로컬 데이터를 지운 뒤 `bunx wrangler d1 migrations apply it-pulse --local`을 다시 실행한다. 이때는 수집부터 다시 한다.
 
 ## 무료 플랜 한도
 
