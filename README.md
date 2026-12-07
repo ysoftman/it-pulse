@@ -86,7 +86,20 @@ bunx wrangler secret put ADMIN_TOKEN
 bun run deploy
 ```
 
-`migrations/`에 새 파일이 생긴 버전을 배포할 때는 `bun run deploy` 전에 `bunx wrangler d1 migrations apply it-pulse --remote`를 다시 실행한다. 이미 적용한 마이그레이션은 건너뛴다.
+### DB가 바뀐 버전 배포
+
+`migrations/`에 새 파일이 생긴 버전(테이블 추가, 컬럼 변경 등)은 **반드시 운영 D1에 마이그레이션을 먼저 적용하고 배포한다.** 순서를 바꾸면 새 코드가 아직 없는 테이블을 읽어 페이지가 `500 {"error":"internal error"}`를 돌려준다.
+
+```bash
+# 1. 아직 적용하지 않은 마이그레이션을 본다
+bunx wrangler d1 migrations list it-pulse --remote
+# 2. 운영 D1에 적용한다. 이미 적용한 마이그레이션은 건너뛴다
+bunx wrangler d1 migrations apply it-pulse --remote
+# 3. 그다음 배포한다
+bun run deploy
+```
+
+이미 배포해서 500이 나면 2번만 실행하면 된다. 다시 배포할 필요는 없다.
 
 `public/`의 파일(아이콘)은 Workers Static Assets로 Worker를 거치지 않고 바로 나간다.
 
