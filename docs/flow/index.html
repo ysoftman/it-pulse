@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="ko">
+	<head>
+		<meta charset="utf-8" />
+		<title>it-pulse 동작 흐름</title>
+		<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js"></script>
+		<style>
+			@font-face {
+				font-family: "Pretendard";
+				font-weight: 400;
+				src: url("https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/woff2/Pretendard-Regular.woff2") format("woff2");
+			}
+			@font-face {
+				font-family: "Pretendard";
+				font-weight: 600;
+				src: url("https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/woff2/Pretendard-SemiBold.woff2") format("woff2");
+			}
+			@font-face {
+				font-family: "Pretendard";
+				font-weight: 700;
+				src: url("https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/woff2/Pretendard-Bold.woff2") format("woff2");
+			}
+			/* layout: 1920x1080 stage, three lanes (collect, digest, view) feeding one D1 column */
+			:root {
+				--bg: #f6f7f7;
+				--surface: #ffffff;
+				--fg: #15191c;
+				--muted: #58626b;
+				--line: #dde2e5;
+				--accent: #0b6e7a;
+				--code-bg: #edf0f1;
+				--info: #33658a;
+				--ok: #23783f;
+				--warn: #9a5b00;
+			}
+			html,
+			body {
+				margin: 0;
+				background: var(--bg);
+			}
+			#root {
+				position: relative;
+				width: 1920px;
+				height: 1080px;
+				overflow: hidden;
+				background: var(--bg);
+				color: var(--fg);
+				font-family: "Pretendard", sans-serif;
+				word-break: keep-all;
+			}
+			.abs {
+				position: absolute;
+			}
+			#title {
+				left: 90px;
+				top: 40px;
+				margin: 0;
+				font-size: 54px;
+				font-weight: 700;
+				letter-spacing: -0.01em;
+			}
+			#subtitle {
+				left: 92px;
+				top: 112px;
+				margin: 0;
+				font-size: 28px;
+				color: var(--muted);
+			}
+			.cap {
+				height: 38px;
+				padding: 0 16px;
+				border-radius: 19px;
+				font-size: 24px;
+				font-weight: 600;
+				line-height: 38px;
+				white-space: nowrap;
+			}
+			.cap.c1 {
+				color: var(--info);
+				background: #e3ecf3;
+			}
+			.cap.c2 {
+				color: var(--accent);
+				background: #dcefef;
+			}
+			.cap.c3 {
+				color: var(--ok);
+				background: #e0f0e5;
+			}
+			.box {
+				box-sizing: border-box;
+				padding: 22px 22px 0;
+				background: var(--surface);
+				border: 2px solid var(--line);
+				border-radius: 16px;
+				box-shadow: 0 2px 10px rgba(21, 25, 28, 0.05);
+			}
+			.box.optional {
+				border-style: dashed;
+				border-color: #b9c2c8;
+			}
+			/* Worker = our deployed code; svc = Cloudflare-managed service; optional = outside Cloudflare */
+			.box.worker {
+				border-left: 8px solid var(--accent);
+			}
+			.box.svc {
+				background: var(--code-bg);
+				border-color: #c9d1d6;
+				box-shadow: none;
+			}
+			#legend {
+				display: grid;
+				grid-template-columns: 44px auto;
+				column-gap: 14px;
+				row-gap: 10px;
+				align-items: center;
+				font-size: 22px;
+				color: var(--muted);
+			}
+			#legend b {
+				color: var(--fg);
+				font-weight: 600;
+			}
+			.sw {
+				box-sizing: border-box;
+				width: 44px;
+				height: 26px;
+				border-radius: 6px;
+				border: 2px solid var(--line);
+				background: var(--surface);
+			}
+			.sw.worker {
+				border-left: 7px solid var(--accent);
+			}
+			.sw.svc {
+				background: var(--code-bg);
+				border-color: #c9d1d6;
+			}
+			.sw.optional {
+				border-style: dashed;
+				border-color: #b9c2c8;
+			}
+			.box h3 {
+				margin: 0;
+				font-size: 34px;
+				font-weight: 700;
+				line-height: 1.2;
+			}
+			.box p {
+				margin: 8px 0 0;
+				font-size: 25px;
+				line-height: 1.36;
+				color: var(--muted);
+			}
+			.box p.mono {
+				font-family: monospace;
+				font-size: 21px;
+			}
+			.ring {
+				box-sizing: border-box;
+				border: 3px solid var(--accent);
+				border-radius: 18px;
+			}
+			.squares {
+				display: grid;
+				grid-template-columns: repeat(22, 8px);
+				gap: 3px;
+				margin-top: 12px;
+			}
+			.sq {
+				width: 8px;
+				height: 8px;
+				border-radius: 2px;
+				background: var(--accent);
+			}
+			.badge {
+				height: 34px;
+				padding: 0 12px;
+				border-radius: 17px;
+				background: #fbf0dc;
+				color: var(--warn);
+				font-size: 20px;
+				font-weight: 600;
+				line-height: 34px;
+				white-space: nowrap;
+			}
+			#sources {
+				display: flex;
+				align-items: center;
+				gap: 10px;
+			}
+			.chip {
+				height: 46px;
+				padding: 0 14px;
+				border-radius: 23px;
+				background: var(--surface);
+				border: 2px dashed #b9c2c8;
+				font-size: 22px;
+				font-weight: 600;
+				line-height: 42px;
+				white-space: nowrap;
+				box-sizing: border-box;
+			}
+			.chip.more {
+				border: none;
+				background: none;
+				color: var(--muted);
+				font-weight: 400;
+			}
+			#d1 {
+				box-sizing: border-box;
+				padding: 22px 18px;
+				background: var(--code-bg);
+				border: 2px solid #c9d1d6;
+				border-radius: 18px;
+			}
+			#d1 h3 {
+				margin: 0;
+				font-size: 40px;
+				font-weight: 700;
+			}
+			#d1 .sub {
+				margin: 2px 0 0;
+				font-size: 21px;
+				color: var(--muted);
+			}
+			.tbl {
+				position: absolute;
+				left: 16px;
+				right: 16px;
+				height: 42px;
+				border-radius: 10px;
+				background: var(--surface);
+				border: 2px solid var(--line);
+				box-sizing: border-box;
+				overflow: hidden;
+			}
+			.tbl .glow {
+				position: absolute;
+				inset: 0;
+				background: #cfe8ea;
+			}
+			.tbl span {
+				position: relative;
+				display: block;
+				padding: 0 12px;
+				font-size: 21px;
+				line-height: 38px;
+				white-space: nowrap;
+			}
+			.tbl span b {
+				font-weight: 600;
+			}
+			.tbl span i {
+				font-style: normal;
+				font-family: monospace;
+				font-size: 17px;
+				color: var(--muted);
+			}
+			#d1-note {
+				left: 18px;
+				right: 18px;
+				bottom: 20px;
+				margin: 0;
+				font-size: 19px;
+				line-height: 1.4;
+				color: var(--muted);
+			}
+			.bubble {
+				margin-top: 10px;
+				height: 40px;
+				border-radius: 10px;
+				background: #eef6f6;
+				border-left: 5px solid var(--accent);
+				font-size: 20px;
+				font-weight: 600;
+				line-height: 40px;
+				padding-left: 12px;
+				white-space: nowrap;
+			}
+			.shaft {
+				position: absolute;
+				background: var(--accent);
+			}
+			.shaft.dash {
+				background: repeating-linear-gradient(90deg, var(--accent) 0 12px, transparent 12px 22px);
+			}
+			.shaft.vdash {
+				background: repeating-linear-gradient(180deg, var(--accent) 0 12px, transparent 12px 22px);
+			}
+			.head {
+				position: absolute;
+				width: 0;
+				height: 0;
+			}
+			.lbl {
+				font-size: 22px;
+				color: var(--muted);
+				white-space: nowrap;
+			}
+			.pkt {
+				width: 18px;
+				height: 18px;
+				border-radius: 50%;
+				background: var(--accent);
+				box-shadow: 0 0 0 5px rgba(11, 110, 122, 0.18);
+			}
+			#footer {
+				left: 92px;
+				top: 990px;
+				margin: 0;
+				font-size: 24px;
+				color: var(--muted);
+			}
+		</style>
+	</head>
+	<body>
+		<div id="root" data-composition-id="flow" data-start="0" data-duration="21" data-width="1920" data-height="1080" data-fps="30">
+			<h1 id="title" class="abs">it-pulse 동작 흐름</h1>
+			<p id="subtitle" class="abs">하루 두 번 IT 소식을 모아 중요한 5개를 고른다</p>
+			<div id="layer"></div>
+			<p id="footer" class="abs">배포하는 서버는 Worker 하나 · 모두 Cloudflare 무료 플랜 안에서 돈다 (Workers · Cron · Queues · D1 · Workers AI)</p>
+		</div>
+		<script>
+			const layer = document.getElementById("layer");
+
+			// Grid: three content columns, the D1 column, the Slack column.
+			const C1 = 90, C2 = 450, C3 = 810, DX = 1270, DW = 260, C5 = 1590, BW = 300;
+			const R1 = 246, R2 = 492, R3 = 798, BH = 160, BH3 = 140;
+			const Y1 = R1 + BH / 2, Y2 = R2 + BH / 2, Y3 = R3 + BH3 / 2;
+
+			function el(tag, cls, css, html, parent) {
+				const e = document.createElement(tag);
+				if (cls) e.className = cls;
+				if (css) Object.assign(e.style, css);
+				if (html !== undefined) e.innerHTML = html;
+				(parent || layer).appendChild(e);
+				return e;
+			}
+			const px = (n) => `${n}px`;
+
+			function box(id, x, y, w, h, title, sub, opts = {}) {
+				const b = el("div", `abs box${opts.kind ? ` ${opts.kind}` : ""}`, { left: px(x), top: px(y), width: px(w), height: px(h) });
+				b.id = id;
+				el("h3", "", null, title, b);
+				if (sub) el("p", opts.mono ? "mono" : "", null, sub, b);
+				return b;
+			}
+			function cap(id, x, y, text, tone) {
+				const c = el("div", `abs cap ${tone}`, { left: px(x), top: px(y) }, text);
+				c.id = id;
+				return c;
+			}
+			function ring(id, x, y, w, h) {
+				const r = el("div", "abs ring", { left: px(x - 6), top: px(y - 6), width: px(w + 12), height: px(h + 12) });
+				r.id = id;
+				return r;
+			}
+
+			// Arrow: a shaft that grows from its tail plus a CSS triangle head.
+			function arrow(id, x1, y1, x2, y2, opts = {}) {
+				const g = el("div", "abs", { left: "0px", top: "0px" });
+				g.id = id;
+				const T = 4, H = 13, Wd = 9;
+				const s = el("div", `shaft${opts.dash ? (y1 === y2 ? " dash" : " vdash") : ""}`, null, undefined, g);
+				const h = el("div", "head", null, undefined, g);
+				const c = "var(--accent)";
+				if (y1 === y2) {
+					const right = x2 > x1;
+					const len = Math.abs(x2 - x1) - (opts.noHead ? 0 : H);
+					Object.assign(s.style, { left: px(right ? x1 : x2 + (opts.noHead ? 0 : H)), top: px(y1 - T / 2), width: px(len), height: px(T), transformOrigin: right ? "left center" : "right center" });
+					if (right) Object.assign(h.style, { left: px(x2 - H), top: px(y1 - Wd), borderLeft: `${H}px solid ${c}`, borderTop: `${Wd}px solid transparent`, borderBottom: `${Wd}px solid transparent` });
+					else Object.assign(h.style, { left: px(x2), top: px(y1 - Wd), borderRight: `${H}px solid ${c}`, borderTop: `${Wd}px solid transparent`, borderBottom: `${Wd}px solid transparent` });
+				} else {
+					const down = y2 > y1;
+					const len = Math.abs(y2 - y1) - (opts.noHead ? 0 : H);
+					Object.assign(s.style, { left: px(x1 - T / 2), top: px(down ? y1 : y2 + (opts.noHead ? 0 : H)), width: px(T), height: px(len), transformOrigin: down ? "center top" : "center bottom" });
+					if (down) Object.assign(h.style, { left: px(x1 - Wd), top: px(y2 - H), borderTop: `${H}px solid ${c}`, borderLeft: `${Wd}px solid transparent`, borderRight: `${Wd}px solid transparent` });
+					else Object.assign(h.style, { left: px(x1 - Wd), top: px(y2), borderBottom: `${H}px solid ${c}`, borderLeft: `${Wd}px solid transparent`, borderRight: `${Wd}px solid transparent` });
+				}
+				if (opts.noHead) h.style.display = "none";
+				return { s, h, horizontal: y1 === y2 };
+			}
+			function label(id, x, y, text) {
+				const l = el("div", "abs lbl", { left: px(x), top: px(y) }, text);
+				l.id = id;
+				return l;
+			}
+			let pktN = 0;
+			function packet(x, y) {
+				const p = el("div", "abs pkt", { left: px(x - 9), top: px(y - 9) });
+				p.id = `pkt-${pktN++}`;
+				return p;
+			}
+
+			// ---- Legend: what is deployed vs what is connected ----
+			const legend = el("div", "abs", { left: "1290px", top: "34px" });
+			legend.id = "legend";
+			for (const [k, t] of [
+				["worker", "<b>Worker</b> · 우리 코드, 배포하는 서버"],
+				["svc", "<b>Cloudflare 서비스</b> · Worker가 연결해 씀"],
+				["optional", "<b>외부</b> · Cloudflare 밖"],
+			]) {
+				el("div", `sw ${k}`, null, undefined, legend);
+				el("div", "", null, t, legend);
+			}
+
+			// ---- Lane 1: collect ----
+			const cap1 = cap("cap1", C1, 200, "① 수집", "c1");
+			const bCron1 = box("b-cron1", C1, R1, BW, BH, "수집 Cron", "하루 두 번<br />또는 /admin/run", { kind: "worker" });
+			const ring1 = ring("ring1", C1, R1, BW, BH);
+			const bQueue = box("b-queue", C2, R1, BW, BH, "Queue", "소스마다 메시지 하나", { kind: "svc" });
+			const sqWrap = el("div", "squares", null, undefined, bQueue);
+			const squares = [];
+			for (let i = 0; i < 44; i++) squares.push(el("div", "sq", null, undefined, sqWrap));
+			const bConsumer = box("b-consumer", C3, R1, BW, BH, "소스별 수집", "한 번에 한 곳씩<br />실패하면 다시 시도", { kind: "worker" });
+
+			const sources = el("div", "abs", { left: px(C3), top: "168px" });
+			sources.id = "sources";
+			const chipNames = ["Hacker News", "GeekNews", "GitHub Trending", "YouTube", "기술 블로그"];
+			const chips = chipNames.map((n) => el("div", "chip", null, n, sources));
+			chips.push(el("div", "chip more", null, "등 44곳", sources));
+
+			const aC1 = arrow("a-c1", C1 + BW, Y1, C2, Y1);
+			const aC2 = arrow("a-c2", C2 + BW, Y1, C3, Y1);
+			const aSrc = arrow("a-src", C3 + BW / 2, 214, C3 + BW / 2, R1);
+			const aC3 = arrow("a-c3", C3 + BW, Y1, DX, Y1);
+			const lC3 = label("l-c3", C3 + BW + 34, Y1 - 44, "항목 저장");
+
+			// ---- D1 column ----
+			const d1 = el("div", "abs", { left: px(DX), top: px(R1), width: px(DW), height: px(R3 + BH3 - R1) });
+			d1.id = "d1";
+			el("h3", "", null, "D1", d1);
+			el("p", "sub", null, "SQLite 데이터베이스", d1);
+			function tbl(id, top, name, code) {
+				const t = el("div", "tbl", { top: px(top) }, undefined, d1);
+				t.id = id;
+				const g = el("div", "glow", null, undefined, t);
+				el("span", "", null, `<b>${name}</b> <i>${code}</i>`, t);
+				return g;
+			}
+			const gItems = tbl("t-items", 118, "항목", "items");
+			const gRuns = tbl("t-runs", 168, "수집 기록", "source_runs");
+			const gDigests = tbl("t-digests", 300, "회차", "digests");
+			const gSent = tbl("t-sent", 350, "보낸 소식", "sent_keys");
+			const d1Note = el("p", "abs", null, "오래된 기록은<br />14~30일 뒤 지운다", d1);
+			d1Note.id = "d1-note";
+
+			// ---- Lane 2: digest ----
+			const cap2 = cap("cap2", C1, 446, "② 정리", "c2");
+			const bCron2 = box("b-cron2", C1, R2, BW, BH, "정리 Cron", "수집이 끝난 조금 뒤", { kind: "worker" });
+			const ring2 = ring("ring2", C1, R2, BW, BH);
+			const bScore = box("b-score", C2, R2, BW, BH, "점수 계산", "인기도 · 관심 분야<br />여러 곳에 오른 정도", { kind: "worker" });
+			const bAi = box("b-ai", C3, R2, BW, BH, "Workers AI", "같은 소식 묶기<br />한국어 한 줄 요약", { kind: "svc" });
+			const badge = el("div", "abs badge", { left: px(C3 + BW - 186), top: px(R2 - 17) }, "실패하면 규칙만");
+			badge.id = "badge-ai";
+			const bSlack = box("b-slack", C5, R2, 240, BH, "Slack", "설정했을 때만", { kind: "optional" });
+			const bubble = el("div", "bubble", null, "IT 소식 · 5개", bSlack);
+			bubble.id = "bubble";
+
+			const aR2a = arrow("a-r2a", C1 + BW, Y2, C2, Y2);
+			const aR2b = arrow("a-r2b", C2 + BW, Y2, C3, Y2);
+			const aR2c = arrow("a-r2c", C3 + BW, Y2, DX, Y2);
+			const lR2c = label("l-r2c", C3 + BW + 10, Y2 - 44, "상위 5개 저장");
+			const aSlack = arrow("a-slack", DX + DW, Y2, C5, Y2);
+			// Candidates read back from D1: left along the floor of lane 2, then up into scoring.
+			const LY = 700;
+			const aReadH = arrow("a-read-h", DX, LY, C2 + BW / 2, LY, { dash: true, noHead: true });
+			const aReadV = arrow("a-read-v", C2 + BW / 2, LY, C2 + BW / 2, R2 + BH, { dash: true });
+			const lRead = label("l-read", 820, LY + 8, "후보 읽기");
+
+			// ---- Lane 3: view ----
+			const cap3 = cap("cap3", C1, 752, "③ 보기", "c3");
+			const bBrowser = box("b-browser", C1, R3, BW, BH3, "브라우저", "누구나 언제든", { kind: "optional" });
+			const bWeb = box("b-web", C2, R3, BW, BH3, "웹페이지 · API", "/ · /api · /status", { mono: true, kind: "worker" });
+			const aR3a = arrow("a-r3a", C1 + BW, Y3, C2, Y3);
+			const aR3b = arrow("a-r3b", DX, Y3, C2 + BW, Y3);
+			const lR3b = label("l-r3b", 960, Y3 - 44, "회차 읽기");
+
+			// ---- Timeline ----
+			const tl = gsap.timeline({ paused: true });
+			const appear = (t, at, extra = {}) => tl.fromTo(t, { autoAlpha: 0, y: 18 }, { autoAlpha: 1, y: 0, duration: 0.45, ease: "power2.out", ...extra }, at);
+			const draw = (a, at, d = 0.4) => {
+				tl.fromTo(a.s, a.horizontal ? { scaleX: 0 } : { scaleY: 0 }, a.horizontal ? { scaleX: 1, duration: d, ease: "power1.inOut" } : { scaleY: 1, duration: d, ease: "power1.inOut" }, at);
+				tl.fromTo(a.h, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.12 }, at + d - 0.08);
+			};
+			const fade = (t, at, d = 0.4) => tl.fromTo(t, { autoAlpha: 0 }, { autoAlpha: 1, duration: d }, at);
+			const pulse = (r, at) => tl.fromTo(r, { autoAlpha: 0.9, scale: 1 }, { autoAlpha: 0, scale: 1.1, duration: 0.7, ease: "power2.out" }, at);
+			// A packet that appears at (x0,y0), travels through the given points, then fades.
+			const travel = (x0, y0, pts, at, d = 0.45) => {
+				const p = packet(x0, y0);
+				tl.fromTo(p, { autoAlpha: 0, x: 0, y: 0 }, { autoAlpha: 1, duration: 0.1 }, at);
+				let t = at + 0.05;
+				for (const [x, y] of pts) {
+					tl.to(p, { x: x - x0, y: y - y0, duration: d, ease: "power1.inOut" }, t);
+					t += d;
+				}
+				tl.to(p, { autoAlpha: 0, duration: 0.15 }, t);
+				return t;
+			};
+			const glow = (g, at, rest = 0.4) => tl.fromTo(g, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.25, yoyo: true, repeat: 1 }, at).to(g, { autoAlpha: rest, duration: 0.3 }, at + 0.5);
+
+			appear("#title", 0);
+			appear("#subtitle", 0.2);
+			appear(legend, 0.4);
+
+			// Lane 1
+			fade(cap1, 0.8);
+			appear(bCron1, 0.9);
+			tl.set(ring1, { autoAlpha: 0 }, 0);
+			pulse(ring1, 1.4);
+			draw(aC1, 1.6);
+			travel(C1 + BW, Y1, [[C2, Y1]], 1.6, 0.4);
+			appear(bQueue, 1.9);
+			tl.fromTo(squares, { scale: 0 }, { scale: 1, duration: 0.2, stagger: 0.02, ease: "back.out(2)" }, 2.25);
+			draw(aC2, 3.1);
+			travel(C2 + BW, Y1, [[C3, Y1]], 3.1, 0.4);
+			appear(bConsumer, 3.35);
+			tl.fromTo(chips, { autoAlpha: 0, y: -10 }, { autoAlpha: 1, y: 0, duration: 0.3, stagger: 0.08 }, 3.5);
+			draw(aSrc, 4.0, 0.25);
+			[0, 1, 2, 3, 4].forEach((i) => {
+				const c = chips[i];
+				const cx = C3 + c.offsetLeft + c.offsetWidth / 2;
+				travel(cx, 191, [[C3 + BW / 2, R1 + 30]], 4.15 + i * 0.18, 0.45);
+			});
+			tl.to(squares, { autoAlpha: 0.22, duration: 0.15, stagger: 0.02 }, 4.2);
+			draw(aC3, 5.2, 0.5);
+			fade(lC3, 5.3);
+			appear(d1, 5.2);
+			[0, 1, 2].forEach((i) => travel(C3 + BW, Y1, [[DX + 20, Y1]], 5.45 + i * 0.15, 0.5));
+			glow(gItems, 6.0);
+			glow(gRuns, 6.15);
+
+			// Lane 2
+			fade(cap2, 6.9);
+			appear(bCron2, 7.0);
+			tl.set(ring2, { autoAlpha: 0 }, 0);
+			pulse(ring2, 7.5);
+			draw(aR2a, 7.7);
+			appear(bScore, 8.0);
+			draw(aReadH, 8.3, 0.6);
+			draw(aReadV, 8.9, 0.2);
+			fade(lRead, 8.5);
+			travel(DX, LY, [[C2 + BW / 2, LY], [C2 + BW / 2, R2 + BH - 6]], 8.3, 0.5);
+			draw(aR2b, 9.6);
+			appear(bAi, 9.9);
+			appear(badge, 10.5);
+			travel(C2 + BW, Y2, [[C3, Y2]], 9.6, 0.4);
+			draw(aR2c, 11.2, 0.5);
+			fade(lR2c, 11.3);
+			travel(C3 + BW, Y2, [[DX + 20, Y2]], 11.3, 0.5);
+			glow(gDigests, 11.8);
+			glow(gSent, 11.95);
+			draw(aSlack, 12.6, 0.3);
+			appear(bSlack, 12.8);
+			tl.fromTo(bubble, { autoAlpha: 0, scale: 0.7 }, { autoAlpha: 1, scale: 1, duration: 0.4, ease: "back.out(2)" }, 13.3);
+
+			// Lane 3
+			fade(cap3, 14.1);
+			appear(bBrowser, 14.2);
+			draw(aR3a, 14.7);
+			travel(C1 + BW, Y3, [[C2, Y3]], 14.7, 0.4);
+			appear(bWeb, 15.0);
+			draw(aR3b, 15.5, 0.7);
+			fade(lR3b, 15.7);
+			glow(gDigests, 15.5);
+			travel(DX, Y3, [[C2 + BW, Y3]], 15.9, 0.7);
+
+			fade("#d1-note", 16.8);
+			appear("#footer", 17.2);
+			tl.to({}, { duration: 0.01 }, 20.99);
+
+			window.__timelines = window.__timelines || {};
+			window.__timelines.flow = tl;
+		</script>
+	</body>
+</html>

@@ -1,0 +1,29 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "it-pulse",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-01",
+	"rules": [{ "type": "Text", "globs": ["**/*.css"], "fallthrough": true }],
+	"observability": { "enabled": true },
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "it-pulse",
+			"database_id": "33cbfac0-5baf-4d48-a423-4228ba1c91c5",
+			"migrations_dir": "migrations"
+		}
+	],
+	"triggers": { "crons": ["50 23,5 * * *", "0 0,6 * * *"] },
+	"queues": {
+		"producers": [{ "binding": "COLLECT_QUEUE", "queue": "it-pulse-collect" }],
+		"consumers": [
+			{ "queue": "it-pulse-collect", "max_batch_size": 1, "max_retries": 2 }
+		]
+	},
+	"ai": { "binding": "AI" },
+	"vars": {
+		"AI_ENABLED": "true",
+		"AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+		"PUBLIC_URL": "https://it-pulse.ysoftman.workers.dev"
+	}
+}

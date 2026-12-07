@@ -1,0 +1,20 @@
+{
+	"name": "it-pulse",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "wrangler dev --test-scheduled",
+		"dev:local": "wrangler dev --local --test-scheduled",
+		"deploy": "wrangler deploy",
+		"types": "wrangler types",
+		"test": "vitest run",
+		"check": "biome check --write . && tsc --noEmit"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.10",
+		"@cloudflare/vitest-plugin": "^1.10.3",
+		"typescript": "^7.0.2",
+		"vitest": "^5.1.2",
+		"wrangler": "^4.171.0"
+	}
+}

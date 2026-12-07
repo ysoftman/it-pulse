@@ -1,0 +1,133 @@
+# it-pulse
+
+하루 두 번 IT 소식을 모아 중요한 5개를 골라 주는 Cloudflare Worker다.
+
+- Hacker News, GeekNews, GitHub Trending, YouTube, 기술 블로그 등 44곳에서 모은다.
+- 소스별 인기도와 여러 곳에 함께 오른 정도로 순위를 매기고, 관심 분야에 가산점을 준다.
+- Workers AI가 같은 소식을 묶고 한국어 한 줄 요약을 붙인다. AI가 실패하면 규칙만으로 고른다.
+
+## 동작 방식
+
+![it-pulse 동작 흐름](docs/flow/flow.gif)
+
+애니메이션 원본은 `docs/flow/index.html`(HyperFrames + GSAP)이고, 고친 뒤 `bash docs/flow/render.sh`로 다시 만든다.
+
+```text
+수집 Cron  → Queue(소스마다 메시지 하나) → 소스별 수집 → D1 저장
+정리 Cron  → 점수 계산 → 상위 5개 저장 → 슬랙 발송(설정했을 때)
+```
+
+정리 Cron은 수집 Cron보다 조금 뒤에 돈다. 실행 시각은 `wrangler.jsonc`의 `triggers.crons`에 있다.
+
+Cron을 수집과 정리 두 개로 나눈 것은 무료 플랜 한도 때문이다. 무료 플랜은 실행 한 번에 CPU 10ms, 외부 요청 50개, D1 쿼리 50개까지만 허용하고, 넘으면 느려지는 게 아니라 그 실행이 끊긴다. 외부 응답을 기다리는 시간은 CPU 시간에 들지 않지만, 44곳을 한 실행에서 파싱하고 저장하면 이 한도를 넘는다. 그래서 수집 Cron은 큐에 소스별 메시지를 넣기만 하고, 소스마다 따로 실행되어 각자 한도를 받는다. 이렇게 나뉜 수집이 끝나기를 한 실행 안에서 기다릴 수 없으므로, 정리는 별도 Cron으로 조금 뒤에 돌린다. 실행당 CPU 한도가 큰 유료 플랜이라면 Cron 하나에서 수집과 정리를 이어서 해도 된다.
+
+수집과 정리는 실행 예정 시각의 분으로 구분한다. 정리 Cron은 정각(분이 0)에, 수집 Cron은 그 밖의 분에 둔다. 정리 시각이나 횟수를 바꾸면 `src/time.ts`의 회차 계산(`latestRegularSlot`)도 함께 고친다.
+
+모두 Cloudflare 무료 플랜(Workers, Cron, Queues, D1, Workers AI) 안에서 돈다.
+
+## 로컬 실행
+
+먼저 `.dev.vars`에 아래 두 줄을 적는다.
+
+```text
+ADMIN_TOKEN=<아무 값>
+AI_ENABLED=false
+```
+
+`ADMIN_TOKEN`은 `/admin/run`을 나만 부를 수 있게 막는 비밀 값이다. 수집이나 정리를 Cron을 기다리지 않고 바로 돌릴 때 `Authorization: Bearer <ADMIN_TOKEN>` 헤더에 담아 보낸다. 다른 사람이 수집을 마구 돌려 무료 한도를 쓰거나 슬랙 발송을 일으키지 못하게 하려는 것이다. 값을 넣지 않으면 `/admin/run`은 꺼진다(404). `AI_ENABLED=false`는 AI 호출을 끈다.
+
+터미널 하나에서 서버를 띄운다. 페이지는 <http://localhost:8787/>에서 열린다.
+
+```bash
+bun install
+bunx wrangler d1 migrations apply it-pulse --local
+# Workers AI 없이 모두 내 컴퓨터에서 돈다
+bun run dev:local
+```
+
+AI 요약까지 보려면 `bun run dev:local` 대신 `bun run dev`를 쓴다. Workers AI는 원격으로만 돌아서 Cloudflare 로그인과 [Cloudflare 대시보드](https://dash.cloudflare.com/)에서 workers.dev 하위 도메인 등록이 필요하다.
+
+다른 터미널에서 수집과 정리를 바로 돌린다.
+
+```bash
+# .dev.vars의 ADMIN_TOKEN을 현재 셸에 불러온다
+source .dev.vars
+curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "http://localhost:8787/admin/run?step=collect"
+# 수집이 끝난 뒤에 실행한다. /status에서 "no record"인 소스가 없어지면 끝난 것이다.
+curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "http://localhost:8787/admin/run?step=digest&commit=1"
+```
+
+## 테스트와 검사
+
+```bash
+# Vitest, Workers 런타임(workerd)에서 실행
+bun run test
+# Biome 포맷·린트 + tsc
+bun run check
+```
+
+## 배포
+
+처음이면 [Cloudflare 대시보드](https://dash.cloudflare.com/)의 Workers 화면에서 workers.dev 하위 도메인을 먼저 등록한다. 배포한 Worker, D1, Queue와 실행 로그도 대시보드에서 볼 수 있다.
+
+`wrangler.jsonc`의 `vars.PUBLIC_URL`에 `https://it-pulse.<하위 도메인>.workers.dev`를 넣는다. 최초 한 번만 하면 된다. 주소는 Worker 이름과 하위 도메인으로 정해져 바뀌지 않으므로 첫 배포 전에 넣어 둔다. 슬랙 메시지의 "전체 보기" 링크에 쓴다.
+
+```bash
+bunx wrangler login
+# 최초 한 번만 실행한다. wrangler.jsonc에 새 D1 항목이 자동으로 덧붙는데,
+# 그 database_id를 기존 DB 항목에 옮겨 넣고 덧붙은 항목은 지운다.
+bunx wrangler d1 create it-pulse
+bunx wrangler queues create it-pulse-collect
+bunx wrangler d1 migrations apply it-pulse --remote
+# 수동 실행용 토큰. 다시 실행하면 값을 바꿀 수 있고, 다시 배포하지 않아도 바로 적용된다
+bunx wrangler secret put ADMIN_TOKEN
+bun run deploy
+```
+
+### 배포한 Worker에서 바로 실행
+
+Cron을 기다리지 않고 수집과 정리를 돌려 볼 때 쓴다. 토큰은 `.dev.vars`의 로컬 값이 아니라 `wrangler secret put ADMIN_TOKEN`으로 넣은 운영 값이다.
+
+```bash
+# 운영 토큰을 입력받는다. 화면과 셸 히스토리에 남지 않는다
+read -s ADMIN_TOKEN
+# 수집. 성공하면 {"runId":…,"enqueued":44}가 오고, 소스가 하나씩 수집된다
+curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.<하위 도메인>.workers.dev/admin/run?step=collect"
+# /status에서 "no record"가 모두 사라진 뒤 정리 미리 보기(저장·슬랙 발송 없음)
+curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.<하위 도메인>.workers.dev/admin/run?step=digest"
+```
+
+- `401`이 오면 토큰이 틀린 것이다. 저장된 비밀 값은 다시 읽을 수 없으니 `bunx wrangler secret put ADMIN_TOKEN`으로 새로 정한다. 다시 배포하지 않아도 바로 적용된다.
+- `curl: (35) … Connection reset`이 오면 쓰는 네트워크가 `workers.dev`를 막고 있는 것이다. 회사망 등에서 생기며, 다른 네트워크(휴대폰 핫스팟 등)에서 실행한다.
+
+## 주소
+
+| 경로                           | 내용                                                |
+| ------------------------------ | --------------------------------------------------- |
+| `GET /`                        | 최근 회차 5개, 지난 회차, 소스 상태                 |
+| `GET /d/:id`                   | 지난 회차 하나                                      |
+| `GET /api/latest`              | 최근 회차 JSON                                      |
+| `GET /api/digests/:id`         | 회차 JSON. `?debug=1`이면 점수 내역 포함            |
+| `GET /status`                  | 소스별 최근 수집 결과                               |
+| `POST /admin/run?step=collect` | 수집을 바로 실행                                    |
+| `POST /admin/run?step=digest`  | 정리 미리 보기(저장하지 않음). `&commit=1`이면 저장 |
+
+`/admin/run`은 `Authorization: Bearer <ADMIN_TOKEN>` 헤더가 있어야 한다.
+
+## 손보기
+
+- **소스 추가**: `src/sources.ts`에 한 줄 넣고 `bun run scripts/check-sources.ts`로 실제로 읽히는지 본다.
+- **가중치 조정**: 점수에 쓰는 숫자는 모두 `src/config.ts`의 `CONFIG`에 있다. `/api/digests/:id?debug=1`로 점수 내역을 본다.
+- **관심 분야**: `src/config.ts`의 `INTERESTS`.
+- **AI 끄기·모델 바꾸기**: `wrangler.jsonc`의 `vars.AI_ENABLED`, `vars.AI_MODEL`.
+- **슬랙 연결**: `bunx wrangler secret put SLACK_WEBHOOK_URL`에 Incoming Webhook 주소를 넣는다.
+
+## 무료 플랜 한도
+
+| 항목             | 한도                     | 이 서비스                                                 |
+| ---------------- | ------------------------ | --------------------------------------------------------- |
+| 실행당 CPU       | 10ms                     | 수집 Cron은 큐에 넣기만 하고, 소스는 하나씩 따로 파싱한다 |
+| 실행당 외부 요청 | 50개                     | 실행 하나가 소스 하나만 읽는다                            |
+| D1               | 하루 행 쓰기 10만, 500MB | 하루 수천 행. 오래된 기록은 14~30일 뒤 지운다             |
+| Queues           | 하루 작업 1만 회         | 하루 약 270회(메시지 88개)                                |
+| Workers AI       | 하루 1만 뉴런            | 하루 2번 호출                                             |
