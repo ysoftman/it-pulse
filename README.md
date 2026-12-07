@@ -120,7 +120,46 @@ curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.<하위 �
 - **가중치 조정**: 점수에 쓰는 숫자는 모두 `src/config.ts`의 `CONFIG`에 있다. `/api/digests/:id?debug=1`로 점수 내역을 본다.
 - **관심 분야**: `src/config.ts`의 `INTERESTS`.
 - **AI 끄기·모델 바꾸기**: `wrangler.jsonc`의 `vars.AI_ENABLED`, `vars.AI_MODEL`.
-- **슬랙 연결**: `bunx wrangler secret put SLACK_WEBHOOK_URL`에 Incoming Webhook 주소를 넣는다.
+- **슬랙 연결**: 아래 "슬랙 연결"을 본다.
+
+### 슬랙 연결
+
+1. <https://api.slack.com/apps>에서 **Create New App** → **From scratch**로 앱을 만들고 워크스페이스를 고른다.
+2. 왼쪽 메뉴 **Incoming Webhooks**를 켜고, **Add New Webhook to Workspace**로 메시지를 받을 채널을 고른다. 회사 워크스페이스는 관리자 승인이 필요할 수 있다.
+3. 나온 `https://hooks.slack.com/services/…` 주소를 Worker에 등록한다. 이 주소만 있으면 누구나 그 채널에 글을 쓸 수 있으니 비밀로 다룬다. 노출됐으면 같은 화면에서 지우고 새로 만든다.
+
+```bash
+# 프롬프트에 웹훅 주소를 붙여 넣는다. 다시 배포하지 않아도 바로 적용된다
+bunx wrangler secret put SLACK_WEBHOOK_URL
+```
+
+- 다음 정리 Cron부터 뽑힌 5개가 채널로 간다. 회차마다 한 번만 보내고, 뽑힌 소식이 0개면 보내지 않는다.
+- 보내기가 실패하면 회차에 실패로 기록되고, `/status`의 `lastDigest.slackStatus`에서 볼 수 있다.
+
+#### 로컬에서 시험
+
+Cron을 기다리지 않고 로컬에서 바로 보내 볼 수 있다. 실제 채널에 메시지가 올라간다.
+
+`.dev.vars`에 한 줄을 더 적는다.
+
+```text
+SLACK_WEBHOOK_URL=<웹훅 주소>
+```
+
+회차마다 한 번만 보내므로, 로컬에서 이미 정리를 저장한 회차면 보내지 않는다. 그럴 때는 로컬 데이터를 비운다.
+
+```bash
+# 내 컴퓨터의 로컬 데이터만 지운다. 운영 D1과는 상관없다
+rm -rf .wrangler/state
+bunx wrangler d1 migrations apply it-pulse --local
+```
+
+그다음 위 "로컬 실행" 순서대로 서버를 띄우고 수집한 뒤 `step=digest&commit=1`을 부른다.
+
+- 응답의 `digest.slackStatus`가 `"sent"`면 채널에 와 있고, `"failed"`면 웹훅 주소를 다시 확인한다.
+- `"skipped"`면 Worker가 웹훅 주소를 못 읽은 것이다. `.dev.vars`의 이름이 `SLACK_WEBHOOK_URL`인지 보고, 고친 뒤에는 서버를 다시 띄운다.
+- `created`가 `false`면 이미 저장된 회차라 보내지 않은 것이다. 위처럼 로컬 데이터를 비우고 다시 한다.
+- 메시지의 "전체 보기" 링크는 `PUBLIC_URL`을 쓰므로, 로컬에서 보내도 운영 주소로 연결된다.
 
 ## 무료 플랜 한도
 
