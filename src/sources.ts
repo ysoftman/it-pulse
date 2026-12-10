@@ -91,6 +91,15 @@ export const SOURCES: Source[] = [
 		weight: 0.9,
 		url: "https://github.com/trending?since=daily",
 	},
+	{
+		id: "terminaltrove",
+		name: "Terminal Trove",
+		parser: "feed",
+		category: "github",
+		signal: "none",
+		weight: 0.4,
+		url: "https://terminaltrove.com/new.xml",
+	},
 	media("techcrunch", "TechCrunch", "https://techcrunch.com/feed/", 0.6),
 	media("theverge", "The Verge", "https://www.theverge.com/rss/index.xml", 0.6),
 	media(
@@ -113,6 +122,7 @@ export const SOURCES: Source[] = [
 		0.6,
 	),
 	media("yozm", "요즘IT", "https://yozm.wishket.com/magazine/feed/", 0.5),
+	media("zdnet-kr", "ZDNet Korea", "https://zdnet.co.kr/feed", 0.5),
 	media("kakao", "카카오 기술 블로그", "https://tech.kakao.com/feed/", 0.5),
 	media("naver-d2", "네이버 D2", "https://d2.naver.com/d2.atom", 0.5),
 	media(
@@ -154,6 +164,7 @@ export const SOURCES: Source[] = [
 	youtube("codingapple", "코딩애플", "UCSLrpBAzr-ROVGHQ5EmxnUg"),
 	youtube("jocoding", "조코딩", "UCQNE2JmbasNYbjGAcuBiRRg"),
 	youtube("unrealtech", "안될공학", "UCeN2YeJcBCRJoXgzF_OU3qw"),
+	youtube("techbridge", "Tech Bridge", "UC895rbZX2iXLTDfji7W4PfA"),
 ];
 
 export function sourceById(id: string): Source | undefined {

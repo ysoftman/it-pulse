@@ -2,7 +2,7 @@
 
 하루 두 번 IT 소식을 모아 중요한 5개를 골라 주는 Cloudflare Worker다.
 
-- Hacker News, GeekNews, GitHub Trending, YouTube, 기술 블로그 등 44곳에서 모은다.
+- Hacker News, GeekNews, GitHub Trending, YouTube, 기술 블로그 등에서 모은다. 소스 목록은 `src/sources.ts`에 있다.
 - 소스별 인기도와 여러 곳에 함께 오른 정도로 순위를 매기고, 관심 분야에 가산점을 준다.
 - Workers AI가 같은 소식을 묶고 한국어 한 줄 요약을 붙인다. AI가 실패하면 규칙만으로 고른다.
 - 웹 페이지에서 누구나 자기 슬랙 채널을 등록해 받을 수 있다(10곳까지).
@@ -20,7 +20,7 @@
 
 정리 Cron은 수집 Cron보다 조금 뒤에 돈다. 실행 시각은 `wrangler.jsonc`의 `triggers.crons`에 있다.
 
-Cron을 수집과 정리 두 개로 나눈 것은 무료 플랜 한도 때문이다. 무료 플랜은 실행 한 번에 CPU 10ms, 외부 요청 50개, D1 쿼리 50개까지만 허용하고, 넘으면 느려지는 게 아니라 그 실행이 끊긴다. 외부 응답을 기다리는 시간은 CPU 시간에 들지 않지만, 44곳을 한 실행에서 파싱하고 저장하면 이 한도를 넘는다. 그래서 수집 Cron은 큐에 소스별 메시지를 넣기만 하고, 소스마다 따로 실행되어 각자 한도를 받는다. 이렇게 나뉜 수집이 끝나기를 한 실행 안에서 기다릴 수 없으므로, 정리는 별도 Cron으로 조금 뒤에 돌린다. 실행당 CPU 한도가 큰 유료 플랜이라면 Cron 하나에서 수집과 정리를 이어서 해도 된다.
+Cron을 수집과 정리 두 개로 나눈 것은 무료 플랜 한도 때문이다. 무료 플랜은 실행 한 번에 CPU 10ms, 외부 요청 50개, D1 쿼리 50개까지만 허용하고, 넘으면 느려지는 게 아니라 그 실행이 끊긴다. 외부 응답을 기다리는 시간은 CPU 시간에 들지 않지만, 모든 소스를 한 실행에서 파싱하고 저장하면 이 한도를 넘는다. 그래서 수집 Cron은 큐에 소스별 메시지를 넣기만 하고, 소스마다 따로 실행되어 각자 한도를 받는다. 이렇게 나뉜 수집이 끝나기를 한 실행 안에서 기다릴 수 없으므로, 정리는 별도 Cron으로 조금 뒤에 돌린다. 실행당 CPU 한도가 큰 유료 플랜이라면 Cron 하나에서 수집과 정리를 이어서 해도 된다.
 
 수집과 정리는 실행 예정 시각의 분으로 구분한다. 정리 Cron은 정각(분이 0)에, 수집 Cron은 그 밖의 분에 둔다. 정리 시각이나 횟수를 바꾸면 `src/time.ts`의 회차 계산(`latestRegularSlot`)도 함께 고친다.
 
@@ -110,7 +110,7 @@ Cron을 기다리지 않고 수집과 정리를 돌려 볼 때 쓴다. 토큰은
 ```bash
 # 운영 토큰을 입력받는다. 화면과 셸 히스토리에 남지 않는다
 read -s ADMIN_TOKEN
-# 수집. 성공하면 {"runId":…,"enqueued":44}가 오고, 소스가 하나씩 수집된다
+# 수집. 성공하면 {"runId":…,"enqueued":<소스 수>}가 오고, 소스가 하나씩 수집된다
 curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.ysoftman.workers.dev/admin/run?step=collect"
 # /status에서 "no record"가 모두 사라진 뒤 정리 미리 보기(저장·슬랙 발송 없음)
 curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.ysoftman.workers.dev/admin/run?step=digest"
@@ -205,5 +205,5 @@ bunx wrangler d1 execute it-pulse --local --command "DELETE FROM sent_keys; DELE
 | 실행당 CPU       | 10ms                     | 수집 Cron은 큐에 넣기만 하고, 소스는 하나씩 따로 파싱한다 |
 | 실행당 외부 요청 | 50개                     | 수집은 실행 하나가 소스 하나만 읽는다. 정리는 AI 1번과 슬랙 최대 11곳 |
 | D1               | 하루 행 쓰기 10만, 500MB | 하루 수천 행. 오래된 기록은 14~30일 뒤 지운다             |
-| Queues           | 하루 작업 1만 회         | 하루 약 270회(메시지 88개)                                |
+| Queues           | 하루 작업 1만 회         | 소스마다 하루 메시지 2개, 메시지 하나에 작업 약 3회                   |
 | Workers AI       | 하루 1만 뉴런            | 하루 2번 호출                                             |
