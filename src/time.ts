@@ -34,7 +34,14 @@ export function formatKst(epochSec: number): string {
 	return `${d.getUTCMonth() + 1}/${d.getUTCDate()} (${WEEKDAYS[d.getUTCDay()]}) ${hh}:${mm}`;
 }
 
-/** "12월 8일 화요일 오전 9시" 형식의 KST 시각. 분이 있으면 "오전 9시 30분". */
+/** "2026-12-08 09:00" 형식의 KST 시각. */
+export function formatKstStamp(epochSec: number): string {
+	const d = new Date((epochSec + KST_OFFSET_SECONDS) * 1000);
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
+
+/** "2026년 12월 8일 화요일 오전 9시" 형식의 KST 시각. 분이 있으면 "오전 9시 30분". */
 export function formatKstLong(epochSec: number): string {
 	const d = new Date((epochSec + KST_OFFSET_SECONDS) * 1000);
 	const hour = d.getUTCHours();
@@ -42,5 +49,5 @@ export function formatKstLong(epochSec: number): string {
 	const ampm = hour < 12 ? "오전" : "오후";
 	const hour12 = hour % 12 === 0 ? 12 : hour % 12;
 	const time = minute === 0 ? `${hour12}시` : `${hour12}시 ${minute}분`;
-	return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${WEEKDAYS[d.getUTCDay()]}요일 ${ampm} ${time}`;
+	return `${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${WEEKDAYS[d.getUTCDay()]}요일 ${ampm} ${time}`;
 }

@@ -11,4 +11,6 @@ export interface Env {
 	AI_MODEL: string;
 	PUBLIC_URL?: string;
 	ADMIN_TOKEN?: string;
+	/** 배포된 버전 정보. timestamp 가 업로드(배포) 시각이다. */
+	CF_VERSION_METADATA?: WorkerVersionMetadata;
 }

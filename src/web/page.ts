@@ -1,7 +1,12 @@
 import { CONFIG } from "../config";
 import { formatSourceRef } from "../format";
 import { escapeHtml } from "../text";
-import { formatKst, formatKstLong, slotTimesKst } from "../time";
+import {
+	formatKst,
+	formatKstLong,
+	formatKstStamp,
+	slotTimesKst,
+} from "../time";
 import type { DigestItem, DigestView, SourceRef } from "../types";
 import styleCss from "./style.css";
 
@@ -20,6 +25,8 @@ export interface PageModel {
 	recent: { id: number; slot: number }[];
 	status: { total: number; ok: number };
 	slack: { count: number; max: number; notice: SlackNotice | null };
+	/** 지금 돌고 있는 버전을 배포한 시각 (epoch 초). 모르면 null. */
+	deployedAt: number | null;
 }
 
 const NOTICES: Record<
@@ -143,8 +150,13 @@ function renderSlack(slack: PageModel["slack"]): string {
 </section>`;
 }
 
+function renderFoot(deployedAt: number | null): string {
+	if (deployedAt === null) return "";
+	return `<footer class="page-foot">Deployed ${escapeHtml(formatKstStamp(deployedAt))} KST</footer>`;
+}
+
 export function renderPage(model: PageModel): string {
-	const { digest, recent, status, slack } = model;
+	const { digest, recent, status, slack, deployedAt } = model;
 	const when =
 		digest === null
 			? ""
@@ -169,6 +181,7 @@ export function renderPage(model: PageModel): string {
 ${renderBody(digest)}
 ${renderRecent(recent)}
 ${renderSlack(slack)}
+${renderFoot(deployedAt)}
 </main>
 </body>
 </html>

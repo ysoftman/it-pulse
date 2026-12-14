@@ -98,6 +98,12 @@ async function adminRun(
 	return json({ error: "unknown step" }, 400);
 }
 
+/** 버전 메타데이터의 업로드 시각 (epoch 초). 로컬 등에서 비어 있으면 null. */
+function deployedAtSec(env: Env): number | null {
+	const ms = Date.parse(env.CF_VERSION_METADATA?.timestamp ?? "");
+	return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : null;
+}
+
 async function htmlPage(
 	env: Env,
 	digest: DigestView | null,
@@ -113,9 +119,11 @@ async function htmlPage(
 		ok: runs.filter((r) => r.ok === true).length,
 	};
 	const slack = { count, max: CONFIG.maxSubscribers, notice };
-	return new Response(renderPage({ digest, recent, status, slack }), {
-		headers: HTML_HEADERS,
-	});
+	const deployedAt = deployedAtSec(env);
+	return new Response(
+		renderPage({ digest, recent, status, slack, deployedAt }),
+		{ headers: HTML_HEADERS },
+	);
 }
 
 // 폼 하나는 웹훅 주소 하나라 이보다 클 일이 없다. 큰 본문은 파싱하지 않는다.

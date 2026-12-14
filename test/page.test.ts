@@ -54,6 +54,7 @@ const digest: DigestView = {
 };
 const status = { total: 45, ok: 43 };
 const slack = { count: 3, max: 10, notice: null };
+const deployedAt = null;
 
 it("renders the digest in rank order with escaped text", () => {
 	const html = renderPage({
@@ -64,6 +65,7 @@ it("renders the digest in rank order with escaped text", () => {
 		],
 		status,
 		slack,
+		deployedAt,
 	});
 	expect(html.startsWith("<!doctype html>")).toBe(true);
 	expect(html).toContain('<html lang="ko">');
@@ -80,12 +82,18 @@ it("renders the digest in rank order with escaped text", () => {
 	expect(html).toContain("12/7 (월) 15:00");
 	expect(html).toContain('<span class="id">01</span>');
 	expect(html).toContain('<span class="id">02</span>');
-	expect(html).toContain("<span>12월 8일 화요일 오전 9시 회차</span>");
+	expect(html).toContain("<span>2026년 12월 8일 화요일 오전 9시 회차</span>");
 	expect(html).toContain("회차</span><span>소스 45개 중 43개 수집 성공</span>");
 });
 
 it("inlines the newsletter stylesheet", () => {
-	const html = renderPage({ digest: null, recent: [], status, slack });
+	const html = renderPage({
+		digest: null,
+		recent: [],
+		status,
+		slack,
+		deployedAt,
+	});
 	expect(html).toContain("--accent: #c2410c");
 	expect(html).toContain("prefers-color-scheme: dark");
 	expect(html).not.toContain("artifact-design");
@@ -98,16 +106,45 @@ function cssRule(html: string, selector: string): string {
 }
 
 it("keeps the webhook input at 16px so phones do not zoom on focus", () => {
-	const html = renderPage({ digest: null, recent: [], status, slack });
+	const html = renderPage({
+		digest: null,
+		recent: [],
+		status,
+		slack,
+		deployedAt,
+	});
 	expect(cssRule(html, ".input")).toContain("font-size: 16px");
 });
 
 it("gives the webhook input a visible edge and placeholder", () => {
-	const html = renderPage({ digest: null, recent: [], status, slack });
+	const html = renderPage({
+		digest: null,
+		recent: [],
+		status,
+		slack,
+		deployedAt,
+	});
 	expect(html).toContain("--edge: #958c80");
 	expect(html).toContain("--edge: #6b645a");
 	expect(cssRule(html, ".input")).toContain("border: 1px solid var(--edge)");
 	expect(cssRule(html, ".input::placeholder")).toContain("color: var(--faint)");
+});
+
+it("shows the deploy time small at the bottom", () => {
+	const html = renderPage({
+		digest: null,
+		recent: [],
+		status,
+		slack,
+		deployedAt: T0 + 6 * H + 30 * 60,
+	});
+	expect(html).toContain(
+		'<footer class="page-foot">Deployed 2026-12-08 15:30 KST</footer>\n</main>',
+	);
+	expect(cssRule(html, ".page-foot")).toContain("font-size: 12px");
+	expect(
+		renderPage({ digest: null, recent: [], status, slack, deployedAt }),
+	).not.toContain('page-foot"');
 });
 
 it("renders only http(s) urls as links", () => {
@@ -125,21 +162,28 @@ it("renders only http(s) urls as links", () => {
 			},
 		],
 	};
-	const html = renderPage({ digest: bad, recent: [], status, slack });
+	const html = renderPage({
+		digest: bad,
+		recent: [],
+		status,
+		slack,
+		deployedAt,
+	});
 	expect(html).not.toContain('href="javascript');
 	expect(html).toContain("Evil");
 });
 
 it("renders an empty state", () => {
-	expect(renderPage({ digest: null, recent: [], status, slack })).toContain(
-		"아직 회차가 없습니다",
-	);
+	expect(
+		renderPage({ digest: null, recent: [], status, slack, deployedAt }),
+	).toContain("아직 회차가 없습니다");
 	expect(
 		renderPage({
 			digest: { ...digest, status: "empty", items: [] },
 			recent: [],
 			status,
 			slack,
+			deployedAt,
 		}),
 	).toContain("이번 회차에는 새 소식이 없습니다");
 });
@@ -173,6 +217,26 @@ it("serves the page routes", async () => {
 	expect((await get("/d/abc")).status).toBe(404);
 	expect((await get("/", "POST")).status).toBe(405);
 	expect((await get(`/d/${id}`, "POST")).status).toBe(405);
+	const deployed = await handleRequest(
+		new Request("https://it-pulse.test/"),
+		testEnv({
+			CF_VERSION_METADATA: {
+				id: "v1",
+				tag: "",
+				timestamp: "2026-12-08T06:30:00.000Z",
+			},
+		}),
+		createExecutionContext(),
+		makeDeps(env),
+	);
+	expect(await deployed.text()).toContain("Deployed 2026-12-08 15:30 KST");
+	const noVersion = await handleRequest(
+		new Request("https://it-pulse.test/"),
+		testEnv({ CF_VERSION_METADATA: { id: "", tag: "", timestamp: "" } }),
+		createExecutionContext(),
+		makeDeps(env),
+	);
+	expect(await noVersion.text()).not.toContain('class="page-foot"');
 	const head = await get("/", "HEAD");
 	expect(head.status).toBe(200);
 	expect(head.headers.get("content-type")).toBe("text/html; charset=utf-8");
@@ -180,7 +244,13 @@ it("serves the page routes", async () => {
 });
 
 it("shows the icon next to the title and links it for Slack", () => {
-	const html = renderPage({ digest: null, recent: [], status, slack });
+	const html = renderPage({
+		digest: null,
+		recent: [],
+		status,
+		slack,
+		deployedAt,
+	});
 	expect(html).toContain('<h1 class="brand"><img src="/icon-128.png"');
 	expect(html).toContain(
 		'<link rel="icon" type="image/png" href="/icon-128.png" />',
@@ -190,7 +260,13 @@ it("shows the icon next to the title and links it for Slack", () => {
 });
 
 it("shows the channel count, the webhook guide and the form", () => {
-	const html = renderPage({ digest: null, recent: [], status, slack });
+	const html = renderPage({
+		digest: null,
+		recent: [],
+		status,
+		slack,
+		deployedAt,
+	});
 	expect(html).toContain('<section id="slack">');
 	expect(html).toContain("<strong>3/10</strong>곳이 등록되어 있습니다");
 	expect(html).toContain("하루 두 번(09:00, 15:00 KST)");
@@ -206,6 +282,7 @@ it("disables only the register button when every slot is taken", () => {
 		recent: [],
 		status,
 		slack: { count: 10, max: 10, notice: null },
+		deployedAt,
 	});
 	expect(html).toContain("<strong>10/10</strong>");
 	expect(html).toContain('value="subscribe" disabled>등록');
@@ -221,6 +298,7 @@ it("shows the result of the last form post", () => {
 		recent: [],
 		status,
 		slack: { count: 4, max: 10, notice: "added" },
+		deployedAt,
 	});
 	expect(html).toContain('<div class="callout ok" role="status">등록했습니다.');
 	expect(parseSlackNotice("removed")).toBe("removed");
