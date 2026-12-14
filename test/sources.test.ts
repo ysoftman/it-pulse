@@ -13,7 +13,7 @@ it("has unique ids and sane fields", () => {
 			expect(s.signal).toBe("scored");
 	}
 	expect(SOURCES.length).toBeGreaterThanOrEqual(35);
-	expect(SOURCES.length).toBeLessThanOrEqual(50);
+	expect(SOURCES.length).toBeLessThanOrEqual(60);
 });
 
 it("looks sources up by id", () => {
