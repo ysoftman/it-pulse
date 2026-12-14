@@ -1,5 +1,5 @@
 export const CONFIG = {
-	topN: 5,
+	topN: 7,
 	maxPerCategory: 2,
 	freshHours: 48,
 	noSignalCap: 0.5,

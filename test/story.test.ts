@@ -96,7 +96,7 @@ it("takes at most two per category and breaks ties by recency", () => {
 		si("tc2", "media", 0.4, { publishedAt: T0 - H }),
 		si("yt", "video", 0.3),
 	]);
-	const top = selectTop(stories);
+	const top = selectTop(stories, 5);
 	expect(top.map((s) => s.score)).toEqual([0.9, 0.8, 0.5, 0.4, 0.4]);
 	expect(top.map((s) => s.category)).toEqual([
 		"community",

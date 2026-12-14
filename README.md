@@ -1,6 +1,6 @@
 # it-pulse
 
-하루 두 번 IT 소식을 모아 중요한 5개를 골라 주는 Cloudflare Worker다.
+하루 두 번 IT 소식을 모아 중요한 몇 개를 골라 주는 Cloudflare Worker다. 고르는 개수는 `src/config.ts`의 `CONFIG.topN`이다.
 
 - Hacker News, GeekNews, GitHub Trending, YouTube, 기술 블로그 등에서 모은다. 소스 목록은 `src/sources.ts`에 있다.
 - 소스별 인기도와 여러 곳에 함께 오른 정도로 순위를 매기고, 관심 분야에 가산점을 준다.
@@ -15,7 +15,7 @@
 
 ```text
 수집 Cron  → Queue(소스마다 메시지 하나) → 소스별 수집 → D1 저장
-정리 Cron  → 점수 계산 → 상위 5개 저장 → 슬랙 발송(설정했을 때)
+정리 Cron  → 점수 계산 → 상위 topN개 저장 → 슬랙 발송(설정했을 때)
 ```
 
 정리 Cron은 수집 Cron보다 조금 뒤에 돈다. 실행 시각은 `wrangler.jsonc`의 `triggers.crons`에 있다.
@@ -123,7 +123,7 @@ curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.ysoftman.
 
 | 경로                           | 내용                                                |
 | ------------------------------ | --------------------------------------------------- |
-| `GET /`                        | 최근 회차 5개, 지난 회차, 슬랙 채널 등록, 소스 상태 |
+| `GET /`                        | 최근 회차 소식, 지난 회차, 슬랙 채널 등록, 소스 상태 |
 | `GET /d/:id`                   | 지난 회차 하나                                      |
 | `GET /api/latest`              | 최근 회차 JSON                                      |
 | `GET /api/digests/:id`         | 회차 JSON. `?debug=1`이면 점수 내역 포함            |
@@ -151,7 +151,7 @@ curl -X POST -H "authorization: Bearer $ADMIN_TOKEN" "https://it-pulse.ysoftman.
 2. 왼쪽 메뉴 **Incoming Webhooks**를 켜고, **Add New Webhook to Workspace**로 메시지를 받을 채널을 고른다. 회사 워크스페이스는 관리자 승인이 필요할 수 있다.
 3. 나온 `https://hooks.slack.com/services/…` 주소를 페이지의 "슬랙 채널로 받기"에 넣고 **등록**을 누른다. 이 주소만 있으면 누구나 그 채널에 글을 쓸 수 있으니 비밀로 다룬다. 노출됐으면 같은 화면에서 지우고 새로 만든다.
 
-- 다음 정리 Cron부터 뽑힌 5개가 채널로 간다. 회차마다 한 번만 보내고, 뽑힌 소식이 0개면 보내지 않는다. 한 번 보낸 소식은 다음 회차 후보에서 빠진다.
+- 다음 정리 Cron부터 뽑힌 소식이 채널로 간다. 회차마다 한 번만 보내고, 뽑힌 소식이 0개면 보내지 않는다. 한 번 보낸 소식은 다음 회차 후보에서 빠진다.
 - 등록된 채널에 한꺼번에 보낸다. 모두 받으면 회차에 `sent`, 한 곳이라도 실패하면 `failed`로 기록되고 다시 보내지 않는다. `/status`의 `lastDigest.slackStatus`에서 볼 수 있다.
 
 #### 페이지에서 등록한 채널

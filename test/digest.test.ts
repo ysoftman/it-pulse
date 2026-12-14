@@ -90,7 +90,7 @@ async function seed(runId: number) {
 
 beforeEach(() => clearDb(env.DB));
 
-it("builds five items across categories and merges the same story", async () => {
+it("builds the top items within category caps and merges the same story", async () => {
 	await seed(T0 - 600);
 	const { digest, created } = await runDigest(env, T0, T0, deps);
 	expect(created).toBe(true);
@@ -101,8 +101,9 @@ it("builds five items across categories and merges the same story", async () => 
 		"https://a.example/2",
 		"https://github.com/o/r2",
 		"https://www.youtube.com/watch?v=vid00000001",
+		"https://tc.example/2",
 	]);
-	expect(digest.items.map((i) => i.rank)).toEqual([1, 2, 3, 4, 5]);
+	expect(digest.items.map((i) => i.rank)).toEqual([1, 2, 3, 4, 5, 6]);
 	expect(digest.items[0]?.sources.map((s) => s.sourceId)).toEqual([
 		"hn",
 		"techcrunch",
@@ -116,7 +117,7 @@ it("builds five items across categories and merges the same story", async () => 
 	expect(digest.items[0]?.summary).toBeNull();
 	expect(
 		await env.DB.prepare("SELECT COUNT(*) AS n FROM sent_keys").first("n"),
-	).toBe(5);
+	).toBe(6);
 });
 
 it("runs a slot once", async () => {
@@ -138,7 +139,6 @@ it("does not repeat what an earlier slot sent", async () => {
 	expect(digest.items.map((i) => i.url)).toEqual([
 		"https://a.example/3",
 		"https://github.com/o/r3",
-		"https://tc.example/2",
 	]);
 });
 
@@ -246,7 +246,7 @@ it("excludes stale non-signal items but keeps rank-signal ones", async () => {
 it("previews without writing", async () => {
 	await seed(T0 - 600);
 	const built = await buildDigest(env, T0, deps);
-	expect(built.items).toHaveLength(5);
+	expect(built.items).toHaveLength(6);
 	expect(built.runId).toBe(T0 - 600);
 	expect(built.debug.length).toBeGreaterThanOrEqual(5);
 	expect(built.debug[0]?.parts[0]).toMatchObject({

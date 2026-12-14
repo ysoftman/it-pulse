@@ -319,7 +319,7 @@
 	<body>
 		<div id="root" data-composition-id="flow" data-start="0" data-duration="21" data-width="1920" data-height="1080" data-fps="30">
 			<h1 id="title" class="abs">it-pulse 동작 흐름</h1>
-			<p id="subtitle" class="abs">하루 두 번 IT 소식을 모아 중요한 5개를 고른다</p>
+			<p id="subtitle" class="abs">하루 두 번 IT 소식을 모아 중요한 것만 고른다</p>
 			<div id="layer"></div>
 			<p id="footer" class="abs">배포하는 서버는 Worker 하나 · 모두 Cloudflare 무료 플랜 안에서 돈다 (Workers · Cron · Queues · D1 · Workers AI)</p>
 		</div>
@@ -457,13 +457,13 @@
 			const badge = el("div", "abs badge", { left: px(C3 + BW - 186), top: px(R2 - 17) }, "실패하면 규칙만");
 			badge.id = "badge-ai";
 			const bSlack = box("b-slack", C5, R2, 240, BH, "Slack", "설정했을 때만", { kind: "optional" });
-			const bubble = el("div", "bubble", null, "IT 소식 · 5개", bSlack);
+			const bubble = el("div", "bubble", null, "IT 소식", bSlack);
 			bubble.id = "bubble";
 
 			const aR2a = arrow("a-r2a", C1 + BW, Y2, C2, Y2);
 			const aR2b = arrow("a-r2b", C2 + BW, Y2, C3, Y2);
 			const aR2c = arrow("a-r2c", C3 + BW, Y2, DX, Y2);
-			const lR2c = label("l-r2c", C3 + BW + 10, Y2 - 44, "상위 5개 저장");
+			const lR2c = label("l-r2c", C3 + BW + 10, Y2 - 44, "상위 소식 저장");
 			const aSlack = arrow("a-slack", DX + DW, Y2, C5, Y2);
 			// Candidates read back from D1: left along the floor of lane 2, then up into scoring.
 			const LY = 700;

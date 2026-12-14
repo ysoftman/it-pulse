@@ -181,7 +181,7 @@ it("writes a welcome message with the schedule and an unsubscribe link", () => {
 	expect(welcomeMessage("https://it-pulse.example.workers.dev").text).toBe(
 		[
 			"*it-pulse 구독을 시작했습니다*",
-			"하루 두 번(09:00, 15:00 KST) 뽑힌 IT 소식 5개를 이 채널로 보냅니다.",
+			"하루 두 번(09:00, 15:00 KST) 뽑힌 IT 소식 7개를 이 채널로 보냅니다.",
 			"해지: https://it-pulse.example.workers.dev#slack",
 		].join("\n"),
 	);
